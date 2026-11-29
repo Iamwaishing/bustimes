@@ -8,7 +8,7 @@
   <!-- Web App / PWA Meta 標籤（支援 iOS Safari & Android Chrome 加到主畫面全螢幕運行） -->
   <meta name="application-name" content="Bolton Bee Bus" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Bee Bus" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#FFCC00" id="themeColorMeta" />
@@ -55,11 +55,21 @@
       overscroll-behavior-y: none;
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang HK', sans-serif;
     }
+    /* 預留足夠頂部安全區，避免標題靠近 iOS 狀態列模糊範圍 */
     .safe-top {
-      padding-top: max(0.625rem, env(safe-area-inset-top));
+      padding-top: calc(env(safe-area-inset-top) + 0.65rem);
     }
     .safe-bottom {
       padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+    }
+    /* 實色固定頂部安全條，抑制 iOS 26+ 主畫面 Web App 頂部 Liquid Glass 模糊 */
+    .ios-top-edge-strip {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: max(2px, env(safe-area-inset-top));
+      pointer-events: none;
     }
     .tap-active:active { transform: scale(0.96); transition: transform 0.08s ease; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -97,10 +107,13 @@
 </head>
 <body class="bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 overflow-hidden flex flex-col selection:bg-bee-yellow selection:text-zinc-950">
 
+  <!-- 實色頂部狀態列遮罩條（抑制 iOS Liquid Glass 頂部模糊） -->
+  <div id="iosTopBarStrip" class="ios-top-edge-strip bg-bee-yellow dark:bg-zinc-900 z-[1150]"></div>
+
   <!-- 頂部港式黃黑 Bee Network 導覽列（兩行排版：上行標題與功能掣、下行獨立時間與實時狀態） -->
-  <header class="bg-bee-yellow dark:bg-zinc-900 border-b border-amber-400/60 dark:border-zinc-800 px-3 sm:px-5 pb-2 safe-top flex flex-col gap-2 shrink-0 z-30 shadow-sm">
-    <!-- 第一行：標誌、標題與按鈕 -->
-    <div class="flex items-center justify-between gap-2">
+  <header class="sticky top-0 bg-bee-yellow dark:bg-zinc-900 border-b border-amber-400/60 dark:border-zinc-800 px-3 sm:px-5 pb-2 safe-top flex flex-col gap-2 shrink-0 z-30 shadow-sm">
+    <!-- 第一行：品牌標題與右側功能按鈕 -->
+    <div class="flex items-center justify-between gap-2 min-w-0">
       <div class="flex items-center gap-2 min-w-0">
         <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl bg-zinc-950 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950 flex items-center justify-center font-black text-base sm:text-lg shadow-sm shrink-0">
           🐝
@@ -151,11 +164,11 @@
       <!-- 分頁 1：⭐ 收藏到站 -->
       <section id="tab-bookmarks" class="tab-panel flex-1 min-h-0 flex flex-col overflow-hidden">
         <div class="p-3 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
-          <div>
-            <h2 id="bookmarksHeaderTitle" class="font-black text-sm text-zinc-900 dark:text-zinc-100">⭐ 常用巴士站即時預報</h2>
-            <p id="bookmarksHeaderSub" class="text-[11px] text-zinc-500 dark:text-zinc-400">已預設 Queensbury Close 附近常用線</p>
+          <div class="min-w-0">
+            <h2 id="bookmarksHeaderTitle" class="font-black text-sm text-zinc-900 dark:text-zinc-100 truncate">⭐ 常用巴士站即時預報</h2>
+            <p id="bookmarksHeaderSub" class="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">已預設 Queensbury Close 附近常用線</p>
           </div>
-          <button id="addRouteBtn" onclick="switchTab('routes')" class="tap-active px-3 py-1.5 rounded-xl bg-bee-yellow text-zinc-950 text-xs font-extrabold shadow-sm">
+          <button id="addRouteBtn" onclick="switchTab('routes')" class="tap-active px-3 py-1.5 rounded-xl bg-bee-yellow text-zinc-950 text-xs font-extrabold shadow-sm shrink-0 ml-2">
             ＋ 加路線
           </button>
         </div>
@@ -168,18 +181,18 @@
       <!-- 分頁 2：🚌 搵路線 + 港式數字鍵盤（絕不彈出手機鍵盤，亦絕不被 Navbar 遮住） -->
       <section id="tab-routes" class="tab-panel hidden flex-1 min-h-0 flex flex-col overflow-hidden">
         <div class="p-3 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 space-y-2.5 shrink-0">
-          <div class="flex items-center gap-2">
-            <!-- 數字鍵盤模式：純 div 顯示框（100% 唔彈 iOS / Android 鍵盤） -->
-            <div id="keypadDisplayBox" class="flex-1 flex items-center justify-between pl-3.5 pr-2.5 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border-2 border-bee-yellow/70 min-h-[42px] select-none">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="text-zinc-400 text-sm">🔢</span>
+          <div class="flex items-center gap-2 min-w-0">
+            <!-- 數字鍵盤模式：純 div 顯示框（100% 唔彈 iOS / Android 鍵盤，並補齊 min-w-0 防右掣突出去） -->
+            <div id="keypadDisplayBox" class="flex-1 min-w-0 overflow-hidden flex items-center justify-between pl-3 pr-2.5 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border-2 border-bee-yellow/70 min-h-[42px] select-none">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span class="text-zinc-400 text-sm shrink-0">🔢</span>
                 <span id="keypadQueryText" class="text-sm font-black tracking-wide text-zinc-400 dark:text-zinc-500 truncate">按下方數字鍵盤揀路線...</span>
               </div>
-              <button id="clearKeypadBtn" onclick="clearSearch()" class="hidden w-6 h-6 rounded-full bg-zinc-300 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 flex items-center justify-center text-xs font-black shrink-0">✕</button>
+              <button id="clearKeypadBtn" onclick="clearSearch()" class="hidden w-6 h-6 rounded-full bg-zinc-300 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 flex items-center justify-center text-xs font-black shrink-0 ml-1">✕</button>
             </div>
 
-            <!-- 文字搜尋模式：只有撳「打字搵站」先會顯示真正 input -->
-            <div id="textSearchBox" class="hidden flex-1 relative">
+            <!-- 文字搜尋模式：只有撳「打字搵站 / Search」先會顯示真正 input -->
+            <div id="textSearchBox" class="hidden flex-1 min-w-0 relative">
               <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
@@ -194,20 +207,20 @@
               <button id="clearTextBtn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-300 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 flex items-center justify-center text-xs font-bold">✕</button>
             </div>
 
-            <button onclick="toggleKeypad()" id="keypadToggleBtn" class="tap-active px-3 py-2.5 rounded-xl bg-zinc-900 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950 text-xs font-extrabold shrink-0 shadow-sm">
+            <button onclick="toggleKeypad()" id="keypadToggleBtn" class="tap-active px-2.5 sm:px-3 py-2.5 rounded-xl bg-zinc-900 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950 text-xs font-extrabold shrink-0 whitespace-nowrap shadow-sm">
               🔤 打字搵站
             </button>
           </div>
 
           <!-- 分類篩選 + 全部路線一鍵同步 bustimes 全站 -->
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <div class="flex items-center justify-between gap-2 min-w-0">
+            <div class="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               <button onclick="setFilterType('all')" data-filter="all" class="filter-chip tap-active px-2.5 py-1 rounded-full text-xs font-bold shrink-0">全部 (18)</button>
               <button onclick="setFilterType('bee')" data-filter="bee" class="filter-chip tap-active px-2.5 py-1 rounded-full text-xs font-bold shrink-0">🐝 Bee</button>
               <button onclick="setFilterType('cross')" data-filter="cross" class="filter-chip tap-active px-2.5 py-1 rounded-full text-xs font-bold shrink-0">跨區</button>
               <button onclick="setFilterType('ev')" data-filter="ev" class="filter-chip tap-active px-2.5 py-1 rounded-full text-xs font-bold shrink-0">⚡ 純電</button>
             </div>
-            <button id="syncAllBtn" onclick="syncAllRoutesFromBustimes()" class="tap-active px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-extrabold shrink-0 shadow-sm">
+            <button id="syncAllBtn" onclick="syncAllRoutesFromBustimes()" class="tap-active px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-extrabold shrink-0 whitespace-nowrap shadow-sm">
               ⚡ 全線同步全站
             </button>
           </div>
@@ -1217,6 +1230,12 @@
       syncingAll: false
     };
 
+    let fullMap = null, fullMapTileLayer = null, fullMapBusLayer = null, fullMapOsmLayer = null, fullMapUserLayer = null;
+    let routeMap = null, routeMapTileLayer = null, routeMapLineLayer = null, routeMapStopLayer = null, routeMapBusLayer = null;
+    let routeStopMarkers = [];
+    let routeFullBounds = null;
+    let routeMapRenderToken = 0;
+
     /* ============================================================================
      * 5. 中英雙語翻譯引擎 (Traditional Chinese / UK English)
      * ============================================================================ */
@@ -1353,7 +1372,7 @@
               <li>揀 <b>「加到主畫面」</b> 或 <b>「安裝應用程式」</b> 即可全螢幕使用。</li>
             </ol>
           </div>
-          <div class="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 font-medium">
+          <div class="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 font-medium">
             💡 <b>記憶設定貼士：</b>加到主畫面後，語言（中／英）、深色模式同收藏車站都會自動記住！iPhone 首次從主畫面開啟時只需重新揀一次設定，之後便會獨立記低。
           </div>`
       },
@@ -1364,15 +1383,15 @@
         bookmarksTitle: '⭐ Saved Stops Live ETA',
         bookmarksSub: 'Preset nearby stops for Queensbury Close',
         addRoute: '+ Add Route',
-        keypadPlaceholder: 'Tap keypad below for route...',
-        searchPlaceholder: 'Search stop, road or route (e.g. Astley, 534)...',
-        switchToText: '🔤 Text Search',
+        keypadPlaceholder: 'Tap keypad for route...',
+        searchPlaceholder: 'Search stop or route (e.g. Astley, 534)...',
+        switchToText: '🔤 Search',
         switchToKeypad: '🔢 Keypad',
         filterAll: 'All (18)',
         filterBee: '🐝 Bee',
         filterCross: 'Regional',
         filterEv: '⚡ Electric',
-        syncAll: '⚡ Sync All Stops',
+        syncAll: '⚡ Sync All',
         syncing: '⏳ Syncing...',
         locate: '📍 Locate',
         townCentre: '🏙️ Centre',
@@ -1489,7 +1508,7 @@
               <li>Select <b>Add to Home screen</b> or <b>Install app</b>.</li>
             </ol>
           </div>
-          <div class="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 font-medium">
+          <div class="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 font-medium">
             💡 <b>Saved Settings:</b> Your language, dark mode, and saved stops are stored automatically on your phone. On iOS, set your preferences once after launching from the Home Screen.
           </div>`
       }
@@ -1627,57 +1646,63 @@
       return note;
     }
 
+    function getOperatorName(operator) {
+      if (!operator) return '';
+      if (state.lang === 'en') return operator.replace('(跨區線)', '(Regional)');
+      return operator;
+    }
+
+    function setElText(id, txt) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    }
+
     function applyStaticTranslations() {
       document.documentElement.lang = state.lang === 'en' ? 'en-GB' : 'zh-HK';
-      const setTxt = (id, key) => {
-        const el = document.getElementById(id);
-        if (el) el.textContent = t(key);
-      };
-      setTxt('langToggleBtn', 'langBtn');
-      setTxt('installBtnText', 'installApp');
-      setTxt('refreshBtnText', 'refreshLive');
-      setTxt('bookmarksHeaderTitle', 'bookmarksTitle');
-      setTxt('bookmarksHeaderSub', 'bookmarksSub');
-      setTxt('addRouteBtn', 'addRoute');
-      setTxt('locateBtn', 'locate');
-      setTxt('centreBtn', 'townCentre');
-      setTxt('loadOsmStopsBtn', 'loadNearbyStops');
-      setTxt('mobNavBookmarks', 'mobBookmarks');
-      setTxt('mobNavRoutes', 'mobRoutes');
-      setTxt('mobNavMap', 'mobMap');
-      setTxt('deskNavBookmarks', 'deskBookmarks');
-      setTxt('deskNavRoutes', 'deskRoutes');
-      setTxt('deskNavMap', 'deskMap');
-      setTxt('installModalTitle', 'installTitle');
-      setTxt('installModalSub', 'installSub');
-      setTxt('nativeInstallBtn', 'installNativeBtn');
-      setTxt('installModalCloseBtn', 'installClose');
-      setTxt('alightingCancelBtn', 'cancel');
+      setElText('langToggleBtn', t('langBtn'));
+      setElText('installBtnText', t('installApp'));
+      setElText('refreshBtnText', t('refreshLive'));
+      setElText('bookmarksHeaderTitle', t('bookmarksTitle'));
+      setElText('bookmarksHeaderSub', t('bookmarksSub'));
+      setElText('addRouteBtn', t('addRoute'));
 
       const searchInput = document.getElementById('routeSearchInput');
       if (searchInput) searchInput.placeholder = t('searchPlaceholder');
 
-      const toggleBtn = document.getElementById('keypadToggleBtn');
-      if (toggleBtn) toggleBtn.textContent = state.keypadVisible ? t('switchToText') : t('switchToKeypad');
-
-      const syncAllBtn = document.getElementById('syncAllBtn');
-      if (syncAllBtn) syncAllBtn.textContent = state.syncingAll ? t('syncing') : t('syncAll');
-
-      const tileBtn = document.getElementById('tileSwitchBtn');
-      if (tileBtn) tileBtn.textContent = `${t('mapSourcePrefix')}${getTileConfig().label}`;
-
-      const stepsEl = document.getElementById('installModalSteps');
-      if (stepsEl) stepsEl.innerHTML = t('installStepsHtml');
+      setElText('keypadToggleBtn', state.keypadVisible ? t('switchToText') : t('switchToKeypad'));
+      setElText('syncAllBtn', state.syncingAll ? t('syncing') : t('syncAll'));
 
       const filterMap = { all: 'filterAll', bee: 'filterBee', cross: 'filterCross', ev: 'filterEv' };
       document.querySelectorAll('.filter-chip').forEach(btn => {
-        const k = filterMap[btn.dataset.filter];
-        if (k) btn.textContent = t(k);
+        const key = filterMap[btn.dataset.filter];
+        if (key) btn.textContent = t(key);
       });
 
+      setElText('locateBtn', t('locate'));
+      setElText('centreBtn', t('townCentre'));
+      setElText('tileSwitchBtn', `${t('mapSourcePrefix')}${getTileConfig().label}`);
+      setElText('loadOsmStopsBtn', t('loadNearbyStops'));
+
+      setElText('mobNavBookmarks', t('mobBookmarks'));
+      setElText('mobNavRoutes', t('mobRoutes'));
+      setElText('mobNavMap', t('mobMap'));
+      setElText('deskNavBookmarks', t('deskBookmarks'));
+      setElText('deskNavRoutes', t('deskRoutes'));
+      setElText('deskNavMap', t('deskMap'));
+
+      setElText('installModalTitle', t('installTitle'));
+      setElText('installModalSub', t('installSub'));
+      setElText('nativeInstallBtn', t('installNativeBtn'));
+      setElText('installModalCloseBtn', t('installClose'));
+      const stepsEl = document.getElementById('installModalSteps');
+      if (stepsEl) stepsEl.innerHTML = t('installStepsHtml');
+
+      setElText('alightingCancelBtn', t('cancel'));
       if (state.alightingAlert) {
-        const alertTxt = document.getElementById('alightingBannerText');
-        if (alertTxt) alertTxt.textContent = t('alightingBanner', { num: state.alightingAlert.routeNumber, stop: state.alightingAlert.stopName });
+        setElText('alightingBannerText', t('alightingBanner', {
+          num: state.alightingAlert.routeNumber,
+          stop: state.alightingAlert.stopName
+        }));
       }
     }
 
@@ -1697,12 +1722,6 @@
       }
       openToast(t('toastLangSwitched'));
     }
-
-    let fullMap = null, fullMapTileLayer = null, fullMapBusLayer = null, fullMapOsmLayer = null, fullMapUserLayer = null;
-    let routeMap = null, routeMapTileLayer = null, routeMapLineLayer = null, routeMapStopLayer = null, routeMapBusLayer = null;
-    let routeStopMarkers = [];
-    let routeFullBounds = null;
-    let routeMapRenderToken = 0;
 
     /* ============================================================================
      * 6. 英國即時時間（Europe/London）與班次／實時計算引擎
@@ -1783,7 +1802,6 @@
       const stop = dir.stops[stopIdx] || dir.stops[0];
       const results = [];
 
-      // 1) 優先比對實時 GPS 巴士位置
       const liveList = getLiveVehiclesForRoute(route.number);
       if (liveList.length > 0 && stop && typeof stop.lat === 'number') {
         const destLower = (dir.dest || '').toLowerCase();
@@ -1808,7 +1826,6 @@
         });
       }
 
-      // 2) 若該站有由 bustimes.org 解析嘅當日真實班次時間表，優先補齊
       if (Array.isArray(stop.realTimes) && stop.realTimes.length > 0) {
         const upcoming = stop.realTimes
           .map(tm => ({ t: tm, m: hhmmToMins(tm) }))
@@ -1829,7 +1846,6 @@
         return { status: 'ok', etas: results.slice(0, 3) };
       }
 
-      // 3) 內置時間表計算
       const sched = uk.isSunday ? route.schedule.sun : route.schedule.monSat;
       if (!sched) {
         return { status: 'no_sunday', etas: results };
@@ -2693,7 +2709,7 @@
               </div>
               <div class="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">${escapeHtml(t('fromPrefix'))}${escapeHtml(d0.origin)}</div>
               <div class="flex items-center gap-1.5 mt-1 flex-wrap">
-                <span class="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">${escapeHtml(r.operator)}</span>
+                <span class="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">${escapeHtml(getOperatorName(r.operator))}</span>
                 ${stopCountTag}
               </div>
             </div>
@@ -2807,7 +2823,7 @@
               ${rightHtml}
             </div>
             <div class="mt-2 pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between text-[10px] font-bold text-zinc-400">
-              <span>${escapeHtml(route.operator)}</span>
+              <span>${escapeHtml(getOperatorName(route.operator))}</span>
               <button onclick="removeBookmark('${key}', event)" class="px-2 py-0.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-rose-500">${escapeHtml(t('remove'))}</button>
             </div>
           </div>
@@ -3028,14 +3044,14 @@
 
       container.innerHTML = `
         <!-- 路線頂部資訊列 -->
-        <div class="bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-5 pb-3 safe-top shrink-0 shadow-sm">
+        <div class="sticky top-0 z-20 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-5 pb-3 safe-top shrink-0 shadow-sm">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2.5 min-w-0">
               <button onclick="closeMobileDetail()" class="lg:hidden tap-active w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center font-black text-base shrink-0">←</button>
               <div class="px-3 py-1.5 rounded-xl ${badgeCls} font-black text-lg leading-none shadow-sm shrink-0">${escapeHtml(route.number)}</div>
               <div class="min-w-0">
                 <div class="font-black text-sm sm:text-base text-zinc-900 dark:text-zinc-100 truncate">${escapeHtml(t('toPrefix'))}${escapeHtml(dir.dest)}</div>
-                <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 truncate">${escapeHtml(route.operator)} · ${escapeHtml(t('stopsCount', { n: dir.stops.length }))}</div>
+                <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 truncate">${escapeHtml(getOperatorName(route.operator))} · ${escapeHtml(t('stopsCount', { n: dir.stops.length }))}</div>
               </div>
             </div>
             <button onclick="toggleDirection()" class="tap-active px-3 py-2 rounded-xl bg-zinc-900 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950 text-xs font-extrabold shrink-0 shadow-sm">
@@ -3127,6 +3143,7 @@
 
     function applyDarkMode() {
       document.documentElement.classList.toggle('dark', state.darkMode);
+      document.documentElement.style.backgroundColor = state.darkMode ? '#18181b' : '#FFCC00';
       const btn = document.getElementById('darkModeBtn');
       if (btn) btn.textContent = state.darkMode ? '☀️' : '🌙';
       const meta = document.getElementById('themeColorMeta');
