@@ -1,0 +1,3181 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Bolton Bee Bus 港式實時巴士</title>
+
+  <!-- Web App / PWA Meta 標籤（支援 iOS Safari & Android Chrome 加到主畫面全螢幕運行） -->
+  <meta name="application-name" content="Bolton Bee Bus" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Bee Bus" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#FFCC00" id="themeColorMeta" />
+  <meta name="description" content="專為 Bolton 設計嘅港式 Bee Network 實時巴士查詢 Web App" />
+  <link id="pwaFavicon" rel="icon" type="image/png" href="" />
+  <link id="pwaAppleIcon" rel="apple-touch-icon" sizes="180x180" href="" />
+  <link id="pwaManifestLink" rel="manifest" href="" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'bee-yellow': '#FFCC00',
+            'bee-amber': '#F5B800'
+          },
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang HK', 'Microsoft JhengHei', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet 開源互動地圖 (100% 免費免 API Key) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    html, body {
+      height: 100%;
+      height: 100dvh;
+      margin: 0;
+      padding: 0;
+      overscroll-behavior-y: none;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang HK', sans-serif;
+    }
+    .safe-top {
+      padding-top: max(0.625rem, env(safe-area-inset-top));
+    }
+    .safe-bottom {
+      padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+    }
+    .tap-active:active { transform: scale(0.96); transition: transform 0.08s ease; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .leaflet-container {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #e4e4e7;
+    }
+    .dark .leaflet-container { background: #18181b; }
+    .dark .leaflet-popup-content-wrapper,
+    .dark .leaflet-popup-tip {
+      background: #18181b !important;
+      color: #f4f4f5 !important;
+    }
+    /* 深色模式用本地 CSS 濾鏡渲染免費 OpenStreetMap，完全免 API Key */
+    .dark .osm-tile-layer {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%);
+    }
+    .bus-marker-wrapper {
+      background: transparent;
+      border: none;
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .live-dot { animation: pulseDot 1.6s infinite ease-in-out; }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .spin-anim { animation: spinSlow 0.9s linear infinite; display: inline-block; }
+  </style>
+</head>
+<body class="bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 overflow-hidden flex flex-col selection:bg-bee-yellow selection:text-zinc-950">
+
+  <!-- 頂部港式黃黑 Bee Network 導覽列（兩行排版：上行標題與功能掣、下行獨立時間與實時狀態） -->
+  <header class="bg-bee-yellow dark:bg-zinc-900 border-b border-amber-400/60 dark:border-zinc-800 px-3 sm:px-5 pb-2 safe-top flex flex-col gap-2 shrink-0 z-30 shadow-sm">
+    <!-- 第一行：標誌、標題與按鈕 -->
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-2xl bg-zinc-950 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950 flex items-center justify-center font-black text-base sm:text-lg shadow-sm shrink-0">
+          🐝
+        </div>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h1 class="font-black text-base sm:text-lg tracking-tight text-zinc-950 dark:text-bee-yellow truncate">Bolton Bee Bus</h1>
+          <span class="hidden sm:inline-block text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-zinc-950/10 dark:bg-bee-yellow/15 text-zinc-900 dark:text-bee-yellow shrink-0">Web App</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="toggleLanguage()" id="langToggleBtn" title="Switch Language / 切換語言" class="tap-active px-2.5 py-1.5 sm:py-2 rounded-xl bg-zinc-950/15 hover:bg-zinc-950/25 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-950 dark:text-bee-yellow text-xs font-black tracking-wide">
+          EN
+        </button>
+        <button onclick="openInstallModal()" id="installAppBtn" title="加到手機主畫面變成 App" class="tap-active px-2.5 py-1.5 sm:py-2 rounded-xl bg-zinc-950 text-bee-yellow dark:bg-bee-yellow dark:text-zinc-950 text-xs font-extrabold flex items-center gap-1 shadow-sm">
+          <span>📲</span>
+          <span id="installBtnText" class="hidden sm:inline">安裝 App</span>
+        </button>
+        <button onclick="fetchLiveVehicles(true)" id="refreshLiveBtn" title="立即刷新實時巴士 GPS" class="tap-active px-2.5 py-1.5 sm:py-2 rounded-xl bg-zinc-950/10 hover:bg-zinc-950/20 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-950 dark:text-zinc-100 text-xs font-extrabold flex items-center gap-1">
+          <span id="refreshIcon">🔄</span>
+          <span id="refreshBtnText" class="hidden sm:inline">刷新實時</span>
+        </button>
+        <button onclick="toggleDarkMode()" id="darkModeBtn" title="切換深色／淺色模式" class="tap-active w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-zinc-950/10 hover:bg-zinc-950/20 dark:bg-zinc-800 dark:hover:bg-zinc-700 flex items-center justify-center text-base">
+          🌙
+        </button>
+      </div>
+    </div>
+
+    <!-- 第二行：獨立英國時間與實時巴士狀態列 -->
+    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-zinc-950/10 dark:bg-zinc-800/90 text-[11px] sm:text-xs font-bold text-zinc-900 dark:text-zinc-200">
+      <div class="flex items-center gap-1.5 min-w-0 truncate">
+        <span class="shrink-0">🕒</span>
+        <span id="ukClockText" class="truncate">英國時間 --:--</span>
+      </div>
+      <span id="liveStatusBadge" class="inline-flex items-center gap-1.5 shrink-0 font-extrabold">
+        <span class="w-2 h-2 rounded-full bg-zinc-500"></span>
+        <span>連線中...</span>
+      </span>
+    </div>
+  </header>
+
+  <!-- 主工作區（佔滿頂部與底部 Navbar 之間空間，絕唔會被 Navbar 遮擋任何內容） -->
+  <div class="flex-1 min-h-0 flex overflow-hidden relative">
+
+    <!-- 左側主面板（收藏 / 搵路線 / 實時地圖） -->
+    <aside class="w-full lg:w-[430px] xl:w-[460px] flex flex-col min-h-0 bg-zinc-50 dark:bg-zinc-950 border-r border-zinc-200 dark:border-zinc-800 overflow-hidden shrink-0">
+
+      <!-- 分頁 1：⭐ 收藏到站 -->
+      <section id="tab-bookmarks" class="tab-panel flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="p-3 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
+          <div>
+            <h2 id="bookmarksHeaderTitle" class="font-black text-sm text-zinc-900 dark:text-zinc-100">⭐ 常用巴士站即時預報</h2>
+            <p id="bookmarksHeaderSub" class="text-[11px] text-zinc-500 dark:text-zinc-400">已預設 Queensbury Close 附近常用線</p>
+          </div>
+          <button id="addRouteBtn" onclick="switchTab('routes')" class="tap-active px-3 py-1.5 rounded-xl bg-bee-yellow text-zinc-950 text-xs font-extrabold shadow-sm">
+            ＋ 加路線
+          </button>
+        </div>
+
+        <div id="bookmarksList" class="flex-1 overflow-y-auto p-3 space-y-2.5 lg:pb-16">
+          <!-- 由 JS 動態渲染收藏卡片 -->
+        </div>
+      </section>
+
+      <!-- 分頁 2：🚌 搵路線 + 港式數字鍵盤（絕不彈出手機鍵盤，亦絕不被 Navbar 遮住） -->
+      <section id="tab-routes" class="tab-panel hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="p-3 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 space-y-2.5 shrink-0">
+          <div class="flex items-center gap-2">
+            <!-- 數字鍵盤模式：純 div 顯示框（100% 唔彈 iOS / Android 鍵盤） -->
+            <div id="keypadDisplayBox" class="flex-1 flex items-center justify-between pl-3.5 pr-2.5 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border-2 border-bee-yellow/70 min-h-[42px] select-none">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-zinc-400 text-sm">🔢</span>
+                <span id="keypadQueryText" class="text-sm font-black tracking-wide text-zinc-400 dark:text-zinc-500 truncate">按下方數字鍵盤揀路線...</span>
+              </div>
+              <button id="clearKeypadBtn" onclick="clearSearch()" class="hidden w-6 h-6 rounded-full bg-zinc-300 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 flex items-center justify-center text-xs font-black shrink-0">✕</button>
+            </div>
+
+            <!-- 文字搜尋模式：只有撳「打字搵站」先會顯示真正 input -->
+            <div id="textSearchBox" class="hidden flex-1 relative">
+              <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <input
+                id="routeSearchInput"
+                type="search"
+                autocomplete="off"
+                placeholder="輸入英文站名或號碼 (如 Astley, 534)..."
+                oninput="handleSearchInput(this.value)"
+                class="w-full pl-10 pr-8 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-bee-yellow"
+              />
+              <button id="clearTextBtn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-300 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 flex items-center justify-center text-xs font-bold">✕</button>
+            </div>
+
+            <button onclick="toggleKeypad()" id="keypadToggleBtn" class="tap-active px-3 py-2.5 rounded-xl bg-zinc-900 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950 text-xs font-extrabold shrink-0 shadow-sm">
+              🔤 打字搵站
+            </button>
+          </div>
+
+          <!-- 分類篩選 + 全部路線一鍵同步 bustimes 全站 -->
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <button onclick="setFilterType('all')" data-filter="all" class="filter-chip tap-active px-2.5 py-1 rounded-full text-xs font-bold shrink-0">全部 (18)</button>
+              <button onclick="setFilterType('bee')" data-filter="bee" class="filter-chip tap-active px-2.5 py-1 rounded-full text-xs font-bold shrink-0">🐝 Bee</button>
+              <button onclick="setFilterType('cross')" data-filter="cross" class="filter-chip tap-active px-2.5 py-1 rounded-full text-xs font-bold shrink-0">跨區</button>
+              <button onclick="setFilterType('ev')" data-filter="ev" class="filter-chip tap-active px-2.5 py-1 rounded-full text-xs font-bold shrink-0">⚡ 純電</button>
+            </div>
+            <button id="syncAllBtn" onclick="syncAllRoutesFromBustimes()" class="tap-active px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-extrabold shrink-0 shadow-sm">
+              ⚡ 全線同步全站
+            </button>
+          </div>
+        </div>
+
+        <!-- 路線列表 -->
+        <div id="routesList" class="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
+          <!-- 由 JS 動態渲染路線清單 -->
+        </div>
+
+        <!-- 港式九巴數字鍵盤（緊貼底部 Navbar 上方，100% 完整顯示全部 4 行按鍵） -->
+        <div id="hkKeypad" class="bg-zinc-200/95 dark:bg-zinc-900 border-t border-zinc-300 dark:border-zinc-800 px-2.5 py-2 lg:pb-16 shrink-0 shadow-inner">
+          <div id="keypadGrid" class="grid grid-cols-4 gap-1.5 max-w-md mx-auto"></div>
+        </div>
+      </section>
+
+      <!-- 分頁 3：🗺️ 實時地圖（100% 免 API Key） -->
+      <section id="tab-map" class="tab-panel hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="p-2.5 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button id="locateBtn" onclick="locateUserOnFullMap()" class="tap-active px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold shadow-sm">
+              📍 定位
+            </button>
+            <button onclick="focusQueensburyOnFullMap()" class="tap-active px-2.5 py-1.5 rounded-xl bg-zinc-900 dark:bg-zinc-800 text-bee-yellow text-xs font-extrabold shadow-sm">
+              🏠 Queensbury
+            </button>
+            <button id="centreBtn" onclick="focusBoltonCentreOnFullMap()" class="tap-active px-2.5 py-1.5 rounded-xl bg-zinc-200 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold">
+              🏙️ 市中心
+            </button>
+            <button id="tileSwitchBtn" onclick="toggleTileProvider()" class="tap-active px-2.5 py-1.5 rounded-xl bg-zinc-200 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-bold">
+              🗺️ 圖源: OSM
+            </button>
+          </div>
+          <button id="loadOsmStopsBtn" onclick="fetchOsmStopsInView()" class="tap-active px-2.5 py-1.5 rounded-xl bg-bee-yellow text-zinc-950 text-xs font-extrabold shadow-sm">
+            🚏 載入附近真實巴士站
+          </button>
+        </div>
+
+        <div class="relative flex-1 min-h-0 bg-zinc-200 dark:bg-zinc-950 isolate z-0 overflow-hidden">
+          <div id="fullMap" class="w-full h-full"></div>
+          <div id="fullMapCounter" class="absolute bottom-3 lg:bottom-16 left-3 z-[500] bg-white/95 dark:bg-zinc-900/95 backdrop-blur px-3 py-1.5 rounded-xl text-xs font-extrabold shadow-md border border-zinc-200 dark:border-zinc-700">
+            載入實時巴士中...
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 右側主畫面：路線詳情、路線地圖與完整逐站展開 -->
+    <main id="routeDetailContainer" class="hidden lg:flex flex-1 min-h-0 flex-col bg-zinc-50 dark:bg-zinc-950 overflow-hidden fixed inset-0 lg:static z-[1200]">
+      <!-- 由 JS 動態渲染路線詳情 -->
+    </main>
+  </div>
+
+  <!-- 手機底部導覽列（採用獨立 Flex 底部結構，永不遮住鍵盤或地圖，亦永不被地圖蓋過） -->
+  <nav class="lg:hidden shrink-0 bg-white/95 dark:bg-zinc-900/95 backdrop-blur border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-around pt-1.5 px-2 safe-bottom z-[1100]">
+    <button onclick="switchTab('bookmarks')" data-tab="bookmarks" class="nav-btn tap-active flex-1 flex flex-col items-center py-1 rounded-xl">
+      <span class="text-lg leading-none">⭐</span>
+      <span id="mobNavBookmarks" class="text-[11px] font-extrabold mt-0.5">收藏到站</span>
+    </button>
+    <button onclick="switchTab('routes')" data-tab="routes" class="nav-btn tap-active flex-1 flex flex-col items-center py-1 rounded-xl">
+      <span class="text-lg leading-none">🚌</span>
+      <span id="mobNavRoutes" class="text-[11px] font-extrabold mt-0.5">搵路線</span>
+    </button>
+    <button onclick="switchTab('map')" data-tab="map" class="nav-btn tap-active flex-1 flex flex-col items-center py-1 rounded-xl">
+      <span class="text-lg leading-none">🗺️</span>
+      <span id="mobNavMap" class="text-[11px] font-extrabold mt-0.5">實時地圖</span>
+    </button>
+  </nav>
+
+  <!-- 桌面左側底部切換列 -->
+  <div class="hidden lg:flex fixed bottom-3 left-3 z-[1100] bg-white/95 dark:bg-zinc-900/95 backdrop-blur border border-zinc-200 dark:border-zinc-800 rounded-2xl p-1 shadow-lg gap-1">
+    <button id="deskNavBookmarks" onclick="switchTab('bookmarks')" data-tab="bookmarks" class="desktop-nav-btn tap-active px-3.5 py-1.5 rounded-xl text-xs font-extrabold">⭐ 收藏</button>
+    <button id="deskNavRoutes" onclick="switchTab('routes')" data-tab="routes" class="desktop-nav-btn tap-active px-3.5 py-1.5 rounded-xl text-xs font-extrabold">🚌 搵路線</button>
+    <button id="deskNavMap" onclick="switchTab('map')" data-tab="map" class="desktop-nav-btn tap-active px-3.5 py-1.5 rounded-xl text-xs font-extrabold">🗺️ 實時地圖</button>
+  </div>
+
+  <!-- 📲 安裝成手機 Web App (PWA) 指引彈窗 -->
+  <div id="installModal" class="hidden fixed inset-0 z-[1400] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4" onclick="closeInstallModal(event)">
+    <div class="bg-white dark:bg-zinc-900 rounded-3xl w-full max-w-md p-5 shadow-2xl border border-zinc-200 dark:border-zinc-800 space-y-4 max-h-[88vh] overflow-y-auto" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-11 h-11 rounded-2xl bg-bee-yellow text-zinc-950 flex items-center justify-center text-2xl shadow-sm">🐝</div>
+          <div>
+            <h3 id="installModalTitle" class="font-black text-base text-zinc-900 dark:text-zinc-100">安裝成手機獨立 App</h3>
+            <p id="installModalSub" class="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">全螢幕無網址列・桌面黃色 Bee Bus 圖示</p>
+          </div>
+        </div>
+        <button onclick="closeInstallModal()" class="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center font-black text-sm">✕</button>
+      </div>
+
+      <div id="nativeInstallSection" class="hidden">
+        <button id="nativeInstallBtn" onclick="triggerNativeInstall()" class="tap-active w-full py-3 rounded-2xl bg-bee-yellow text-zinc-950 font-black text-sm shadow-md">
+          ⚡ 一鍵安裝 Bolton Bee Bus 到主畫面
+        </button>
+      </div>
+
+      <div id="installModalSteps" class="space-y-3 text-xs leading-relaxed">
+        <!-- 由 JS 依目前語言渲染安裝步驟 -->
+      </div>
+
+      <button id="installModalCloseBtn" onclick="closeInstallModal()" class="tap-active w-full py-2.5 rounded-xl bg-zinc-900 dark:bg-zinc-800 text-white text-xs font-extrabold">
+        明白，返去睇車
+      </button>
+    </div>
+  </div>
+
+  <!-- 落車提示橫幅 -->
+  <div id="alightingBanner" class="hidden fixed top-24 left-1/2 -translate-x-1/2 z-[1300] bg-zinc-950 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950 px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-3 max-w-[92vw]">
+    <span class="text-base">🔔</span>
+    <span id="alightingBannerText" class="text-xs font-extrabold truncate"></span>
+    <button id="alightingCancelBtn" onclick="clearAlightingAlert()" class="px-2 py-0.5 rounded-lg bg-white/20 dark:bg-black/15 text-[11px] font-black shrink-0">取消</button>
+  </div>
+
+  <!-- 輕量 Toast 訊息盒 -->
+  <div id="toastBox" class="pointer-events-none fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-[1350] opacity-0 transition-opacity duration-200">
+    <div id="toastText" class="bg-zinc-900/95 dark:bg-zinc-100/95 text-white dark:text-zinc-950 px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-xl max-w-[90vw] text-center"></div>
+  </div>
+
+  <script>
+    /* ============================================================================
+     * 1. 安全儲存與通用輔助函式（所有設定自動保存在手機本地 localStorage）
+     * ============================================================================ */
+    function safeStorageGet(key, fallback = null) {
+      try {
+        const val = localStorage.getItem(key);
+        return val !== null ? val : fallback;
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    function safeStorageSet(key, val) {
+      try {
+        localStorage.setItem(key, val);
+      } catch (e) {}
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    let toastTimer = null;
+    function openToast(msg) {
+      const box = document.getElementById('toastBox');
+      const text = document.getElementById('toastText');
+      if (!box || !text) return;
+      text.textContent = msg;
+      box.classList.remove('opacity-0');
+      box.classList.add('opacity-100');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.remove('opacity-100');
+        box.classList.add('opacity-0');
+      }, 2800);
+    }
+
+    /* ============================================================================
+     * 2. PWA 動態圖示 & Web App Manifest 生成器
+     * ============================================================================ */
+    let deferredInstallPrompt = null;
+
+    function initSingleFilePWA() {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#FFCC00';
+          ctx.fillRect(0, 0, 512, 512);
+
+          ctx.fillStyle = '#18181B';
+          const rx = 76, ry = 66, rw = 360, rh = 310, rad = 64;
+          ctx.beginPath();
+          ctx.moveTo(rx + rad, ry);
+          ctx.lineTo(rx + rw - rad, ry);
+          ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rad);
+          ctx.lineTo(rx + rw, ry + rh - rad);
+          ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rad, ry + rh);
+          ctx.lineTo(rx + rad, ry + rh);
+          ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rad);
+          ctx.lineTo(rx, ry + rad);
+          ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#FFCC00';
+          ctx.fillRect(114, 118, 284, 128);
+          ctx.beginPath();
+          ctx.arc(146, 308, 26, 0, Math.PI * 2);
+          ctx.arc(366, 308, 26, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#18181B';
+          ctx.font = '900 72px Inter, -apple-system, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('BEE BUS', 256, 456);
+
+          const iconPng = canvas.toDataURL('image/png');
+          const favEl = document.getElementById('pwaFavicon');
+          const appleEl = document.getElementById('pwaAppleIcon');
+          if (favEl) favEl.href = iconPng;
+          if (appleEl) appleEl.href = iconPng;
+
+          const manifest = {
+            name: 'Bolton Bee Bus 港式實時巴士',
+            short_name: 'Bee Bus',
+            description: '專為 Bolton 設計嘅港式 Bee Network 實時巴士查詢 Web App',
+            start_url: window.location.href.split('#')[0],
+            display: 'standalone',
+            orientation: 'portrait-primary',
+            background_color: '#FFCC00',
+            theme_color: '#FFCC00',
+            icons: [
+              { src: iconPng, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+              { src: iconPng, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+            ]
+          };
+          const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+          const manifestEl = document.getElementById('pwaManifestLink');
+          if (manifestEl) manifestEl.href = URL.createObjectURL(blob);
+        }
+      } catch (e) {}
+
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      if (isStandalone) {
+        const btn = document.getElementById('installAppBtn');
+        if (btn) btn.classList.add('hidden');
+      }
+
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        const nativeSec = document.getElementById('nativeInstallSection');
+        if (nativeSec) nativeSec.classList.remove('hidden');
+      });
+
+      window.addEventListener('appinstalled', () => {
+        deferredInstallPrompt = null;
+        const btn = document.getElementById('installAppBtn');
+        if (btn) btn.classList.add('hidden');
+        closeInstallModal();
+        openToast(t('toastInstalled'));
+      });
+    }
+
+    function openInstallModal() {
+      const modal = document.getElementById('installModal');
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function closeInstallModal(evt) {
+      if (evt && evt.target && evt.target.id !== 'installModal') return;
+      const modal = document.getElementById('installModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    async function triggerNativeInstall() {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      const res = await deferredInstallPrompt.userChoice;
+      if (res && res.outcome === 'accepted') {
+        deferredInstallPrompt = null;
+        closeInstallModal();
+      }
+    }
+
+    /* ============================================================================
+     * 3. Bolton 路線與完整車站資料庫（18 條主要路線＋bustimes.org 全站自動同步）
+     * ============================================================================ */
+    const QUEENSBURY_COORD = [53.60765, -2.44045];
+    const BOLTON_CENTRE_COORD = [53.5760, -2.4280];
+    const BOLTON_BBOX = { xmin: -2.56, xmax: -2.30, ymin: 53.51, ymax: 53.66 };
+
+    function buildFullStops(stopSpecs, anchors) {
+      const result = stopSpecs.map((item, idx) => {
+        const s = typeof item === 'string' ? { name: item } : { ...item };
+        if (anchors[idx]) {
+          s.lat = anchors[idx][0];
+          s.lng = anchors[idx][1];
+        }
+        return {
+          name: s.name,
+          road: s.road || '',
+          lat: s.lat,
+          lng: s.lng,
+          atco: s.atco || '',
+          note: s.note || '',
+          offsetMin: typeof s.offsetMin === 'number' ? s.offsetMin : idx,
+          isMinor: !!s.isMinor,
+          realTimes: s.realTimes || null
+        };
+      });
+
+      const anchorIndices = [];
+      result.forEach((s, i) => {
+        if (typeof s.lat === 'number' && typeof s.lng === 'number') anchorIndices.push(i);
+      });
+      if (anchorIndices.length >= 2) {
+        for (let a = 0; a < anchorIndices.length - 1; a++) {
+          const i1 = anchorIndices[a];
+          const i2 = anchorIndices[a + 1];
+          const lat1 = result[i1].lat, lng1 = result[i1].lng;
+          const lat2 = result[i2].lat, lng2 = result[i2].lng;
+          for (let j = i1 + 1; j < i2; j++) {
+            const ratio = (j - i1) / (i2 - i1);
+            result[j].lat = Number((lat1 + (lat2 - lat1) * ratio).toFixed(5));
+            result[j].lng = Number((lng1 + (lng2 - lng1) * ratio).toFixed(5));
+          }
+        }
+      }
+      result.forEach(s => {
+        if (typeof s.lat !== 'number') { s.lat = BOLTON_CENTRE_COORD[0]; s.lng = BOLTON_CENTRE_COORD[1]; }
+      });
+      return result;
+    }
+
+    const ROUTE_535_TO_BOLTON = buildFullStops([
+      { name: 'Blackburn Bus Station (Stand 4)', road: 'Blackburn', offsetMin: 0 },
+      { name: 'Blackburn Interchange (Stand 2)', road: 'Blackburn', offsetMin: 1, isMinor: true },
+      { name: 'Blackburn, by Darwen Street', road: 'Darwen Street', offsetMin: 2, isMinor: true },
+      { name: 'Audley Lower, by Russell Street', road: 'Bolton Road', offsetMin: 3, isMinor: true },
+      { name: 'Hollin Bank, by Highfield Road', road: 'Bolton Road', offsetMin: 4, isMinor: true },
+      { name: 'Hollin Bank, opp Hamilton Street', road: 'Bolton Road', offsetMin: 6, isMinor: true },
+      { name: 'Hollin Bank, by Hamilton Street', road: 'Bolton Road', offsetMin: 6, isMinor: true },
+      { name: 'Ewood Hub (by)', road: 'Bolton Road', offsetMin: 9 },
+      { name: 'Moorgate, by Baden Terrace', road: 'Livesey Branch Rd', offsetMin: 9, isMinor: true },
+      { name: 'Bank Hey, by Tiverton Drive', road: 'Livesey Branch Rd', offsetMin: 11, isMinor: true },
+      { name: 'Bank Hey, by Arkwright Fold', road: 'Tockholes Road', offsetMin: 12, isMinor: true },
+      { name: 'Bank Hey School (adj)', road: 'Tockholes Road', offsetMin: 13, isMinor: true },
+      { name: 'Bank Hey, adj York View', road: 'Tockholes Road', offsetMin: 16, isMinor: true },
+      { name: 'Tockholes Old Road', road: 'Tockholes Road', offsetMin: 17, isMinor: true },
+      { name: 'Tockholes, opp Rock Inn', road: 'Tockholes Road', offsetMin: 18, isMinor: true },
+      { name: 'Tockholes, opp Village Hall', road: 'Tockholes Road', offsetMin: 19, isMinor: true },
+      { name: 'Tockholes, o/s Victoria Hotel', road: 'Tockholes Road', offsetMin: 20 },
+      { name: 'Tockholes, adj Pleasant View', road: 'Tockholes Road', offsetMin: 22, isMinor: true },
+      { name: 'Tockholes, o/s Royal Hotel', road: 'Tockholes Road', offsetMin: 24, isMinor: true },
+      { name: 'Belmont, by Lower Pasture Farm', road: 'Belmont Road', offsetMin: 26, isMinor: true },
+      { name: 'Belmont, by Turning Circle', road: 'Belmont Road', offsetMin: 28, isMinor: true },
+      { name: 'Belmont, by High Street', road: 'High Street', offsetMin: 29, isMinor: true },
+      { name: 'Belmont, opp Ryecroft Lane', road: 'Belmont Road', offsetMin: 29, isMinor: true },
+      { name: 'Belmont, opp Black Dog Inn', road: 'Belmont Road', offsetMin: 30 },
+      { name: 'Belmont, o/s The San Marino', road: 'Belmont Road', offsetMin: 31, isMinor: true },
+      { name: 'Belmont, adj Higher Fold Farm', road: 'Belmont Road', offsetMin: 31, isMinor: true },
+      { name: 'Belmont, adj The Weir', road: 'Belmont Road', offsetMin: 32, isMinor: true },
+      { name: 'Belmont, opp Waterworks Cottage', road: 'Belmont Road', offsetMin: 32, isMinor: true },
+      { name: 'Belmont, opp Scout Road', road: 'Belmont Road', offsetMin: 33, isMinor: true },
+      { name: 'Horrocks Fold, nr Lancashire Boundary', road: 'Belmont Road', offsetMin: 34, isMinor: true },
+      { name: 'Horrocks Fold, opp Wilton Arms', road: 'Belmont Road', offsetMin: 34, isMinor: true },
+      { name: 'Horrocks Fold, opp Rock Mount', road: 'Belmont Road', offsetMin: 35, isMinor: true },
+      { name: 'Horrocks Fold (opp)', road: 'Belmont Road', offsetMin: 35, isMinor: true },
+      { name: 'Oldhams Estate, opp Horrocks Fold Avenue', road: 'Belmont Road', offsetMin: 36, isMinor: true },
+      { name: 'Oldhams Estate, opp The Beeches', road: 'Belmont Road', offsetMin: 36, isMinor: true },
+      { name: 'Oldhams Estate, opp Wilkinson Road', road: 'Belmont Road', atco: '1800WA05011', note: '距離 Queensbury Close 步行約 5 分鐘 ⭐', offsetMin: 37 },
+      { name: 'Astley Bridge, nr Alderley Avenue', road: 'Belmont Road', offsetMin: 38, isMinor: true },
+      { name: 'Astley Bridge, nr Westminster Road', road: 'Belmont Road', offsetMin: 38, isMinor: true },
+      { name: 'Astley Bridge The Pineapple (Stop E)', road: 'Blackburn Road', offsetMin: 39 },
+      { name: 'Astley Bridge Nell Street (Stop J)', road: 'Blackburn Road', offsetMin: 40, isMinor: true },
+      { name: 'Halliwell, opp Old Road', road: 'Blackburn Road', offsetMin: 40, isMinor: true },
+      { name: 'Halliwell Elmfield Street (cnr)', road: 'Blackburn Road', offsetMin: 42, isMinor: true },
+      { name: 'Halliwell, nr Ulleswater Street', road: 'Blackburn Road', offsetMin: 43, isMinor: true },
+      { name: 'Halliwell, opp Draycott Street', road: 'Blackburn Road', offsetMin: 44, isMinor: true },
+      { name: 'Halliwell, opp Prospect Street', road: 'Blackburn Road', offsetMin: 44, isMinor: true },
+      { name: 'Bolton, opp Slater Street', road: 'Blackburn Road', offsetMin: 46, isMinor: true },
+      { name: 'Bolton, opp Prince Street', road: 'Blackburn Road', offsetMin: 47, isMinor: true },
+      { name: 'Bolton, opp Palace Street', road: 'Higher Bridge Street', offsetMin: 49, isMinor: true },
+      { name: 'Bolton, o/s Market Place', road: 'Bridge Street', offsetMin: 49 },
+      { name: 'Bolton Post Office (opp)', road: 'Deansgate / Bradshawgate', offsetMin: 51, isMinor: true },
+      { name: 'Bolton Market (opp)', road: 'Ashburner Street', offsetMin: 52, isMinor: true },
+      { name: 'Bolton Interchange (Arrivals)', road: 'Newport Street', atco: '1800BNIN0A1', note: '終點站', offsetMin: 54 }
+    ], {
+      0: [53.7485, -2.4810], 7: [53.7295, -2.4885], 16: [53.6995, -2.5015],
+      23: [53.6425, -2.4878], 28: [53.6145, -2.4480], 35: [53.6063, -2.4436],
+      37: [53.6011, -2.4376], 38: [53.5997, -2.4337], 45: [53.5873, -2.4301],
+      48: [53.5802, -2.4283], 51: [53.5760, -2.4280]
+    });
+
+    const ROUTE_535_TO_BLACKBURN = buildFullStops([
+      { name: 'Bolton Interchange (Stand C)', road: 'Newport Street', atco: '1800BNIN0C1', note: '月台 Stand C 開出', offsetMin: 0 },
+      { name: 'Bolton, opp Wood Street', road: 'Bradshawgate', atco: '1800WA16431', offsetMin: 1, isMinor: true },
+      { name: 'Bolton Market Place (Stop GG)', road: 'Bridge Street', atco: '1800WA19111', offsetMin: 2 },
+      { name: 'Bolton Prince Street (cnr)', road: 'Blackburn Road', offsetMin: 4, isMinor: true },
+      { name: 'Bolton, nr Slater Street', road: 'Blackburn Road', atco: '1800WA25881', offsetMin: 4, isMinor: true },
+      { name: 'Halliwell, nr Prospect Street', road: 'Blackburn Road', offsetMin: 6, isMinor: true },
+      { name: 'Halliwell, nr Draycott Street', road: 'Blackburn Road', offsetMin: 7, isMinor: true },
+      { name: 'Halliwell, opp Ulleswater Street', road: 'Blackburn Road', offsetMin: 8, isMinor: true },
+      { name: 'Halliwell, nr Viola Street', road: 'Blackburn Road', offsetMin: 9, isMinor: true },
+      { name: 'Halliwell Old Road (cnr)', road: 'Blackburn Road', offsetMin: 9, isMinor: true },
+      { name: 'Astley Bridge Nell Street (Stop H)', road: 'Blackburn Road', offsetMin: 10, isMinor: true },
+      { name: 'Astley Bridge The Pineapple (Stop C)', road: 'Blackburn Road', offsetMin: 11 },
+      { name: 'Astley Bridge, opp Westminster Road', road: 'Belmont Road', offsetMin: 11, isMinor: true },
+      { name: 'Astley Bridge, opp Alderley Avenue', road: 'Belmont Road', offsetMin: 11, isMinor: true },
+      { name: 'Oldhams Estate, opp Sweetloves Lane', road: 'Belmont Road', offsetMin: 12, isMinor: true },
+      { name: 'Oldhams Estate, nr Wilkinson Road', road: 'Belmont Road', note: '落車步行約 5 分鐘返 Queensbury Close ⭐', offsetMin: 12 },
+      { name: 'Oldhams Estate, nr The Beeches', road: 'Belmont Road', offsetMin: 13, isMinor: true },
+      { name: 'Oldhams Estate, nr Horrocks Fold Avenue', road: 'Belmont Road', offsetMin: 13, isMinor: true },
+      { name: 'Horrocks Fold (nr)', road: 'Belmont Road', offsetMin: 14, isMinor: true },
+      { name: 'Horrocks Fold, at Rock Mount', road: 'Belmont Road', offsetMin: 14, isMinor: true },
+      { name: 'Horrocks Fold, o/s Wilton Arms', road: 'Belmont Road', offsetMin: 15, isMinor: true },
+      { name: 'Horrocks Fold, adj Lancashire Boundary', road: 'Belmont Road', offsetMin: 15, isMinor: true },
+      { name: 'Belmont, by Scout Road', road: 'Belmont Road', offsetMin: 16, isMinor: true },
+      { name: 'Belmont, adj Waterworks Cottage', road: 'Belmont Road', offsetMin: 16, isMinor: true },
+      { name: 'Belmont Road (adj)', road: 'Belmont Road', offsetMin: 17, isMinor: true },
+      { name: 'Belmont, adj Gate House', road: 'Belmont Road', offsetMin: 18, isMinor: true },
+      { name: 'Belmont, opp San Marino', road: 'Belmont Road', offsetMin: 18, isMinor: true },
+      { name: 'Belmont, adj Black Dog Inn', road: 'Belmont Road', offsetMin: 20 },
+      { name: 'Belmont, by Anshaw Close', road: 'Belmont Road', offsetMin: 20, isMinor: true },
+      { name: 'Belmont, opp Post Office', road: 'High Street', offsetMin: 20, isMinor: true },
+      { name: 'Belmont, adj Wards Cote', road: 'Belmont Road', offsetMin: 21, isMinor: true },
+      { name: 'Belmont, by Lower Pasture Farm', road: 'Belmont Road', offsetMin: 24, isMinor: true },
+      { name: 'Tockholes, opp Royal Hotel', road: 'Tockholes Road', offsetMin: 28, isMinor: true },
+      { name: 'Tockholes, opp Pleasant View', road: 'Tockholes Road', offsetMin: 29, isMinor: true },
+      { name: 'Tockholes, opp Victoria Hotel', road: 'Tockholes Road', offsetMin: 31 },
+      { name: 'Tockholes, by Village Hall', road: 'Tockholes Road', offsetMin: 32, isMinor: true },
+      { name: 'Tockholes, o/s Rock Inn', road: 'Tockholes Road', offsetMin: 33, isMinor: true },
+      { name: 'Tockholes, by Motorway Bridge', road: 'Tockholes Road', offsetMin: 34, isMinor: true },
+      { name: 'Bank Hey, by Tockholes Rd', road: 'Tockholes Road', offsetMin: 36, isMinor: true },
+      { name: 'Bank Hey, o/s Black Bull', road: 'Livesey Branch Rd', offsetMin: 36, isMinor: true },
+      { name: 'Bank Hey School (o/s)', road: 'Livesey Branch Rd', offsetMin: 38, isMinor: true },
+      { name: 'Bank Hey, by Arkwright Fold', road: 'Livesey Branch Rd', offsetMin: 39, isMinor: true },
+      { name: 'Bank Hey, by Tiverton Drive', road: 'Livesey Branch Rd', offsetMin: 40, isMinor: true },
+      { name: 'Moorgate, by Worsten Avenue', road: 'Livesey Branch Rd', offsetMin: 41, isMinor: true },
+      { name: 'Ewood Hub (adj)', road: 'Bolton Road', offsetMin: 43 },
+      { name: 'Hollin Bank, by Hamilton Street', road: 'Bolton Road', offsetMin: 45, isMinor: true },
+      { name: 'Hollin Bank, adj Hamilton Street', road: 'Bolton Road', offsetMin: 46, isMinor: true },
+      { name: 'Hollin Bank, by Highfield Road', road: 'Bolton Road', offsetMin: 48, isMinor: true },
+      { name: 'Blackburn, by Darwen Street', road: 'Darwen Street', offsetMin: 51, isMinor: true },
+      { name: 'Blackburn Interchange (Stand 5)', road: 'Blackburn', offsetMin: 52, isMinor: true },
+      { name: 'Blackburn Arrival Stand (Stand 0)', road: 'Blackburn', note: '終點站', offsetMin: 54 }
+    ], {
+      0: [53.5760, -2.4280], 2: [53.5802, -2.4283], 4: [53.5873, -2.4301],
+      11: [53.5997, -2.4337], 15: [53.6063, -2.4436], 22: [53.6145, -2.4480],
+      27: [53.6425, -2.4878], 34: [53.6995, -2.5015], 44: [53.7295, -2.4885],
+      50: [53.7485, -2.4810]
+    });
+
+    const ROUTE_537_TO_EAGLEY = buildFullStops([
+      { name: 'Bolton Interchange (Stand C)', road: 'Newport Street', atco: '1800BNIN0C1', offsetMin: 0 },
+      { name: 'Bolton, opp Wood Street', road: 'Bradshawgate', atco: '1800WA16431', offsetMin: 1, isMinor: true },
+      { name: 'Bolton Market Place (Stop GG)', road: 'Bridge Street', atco: '1800WA19111', offsetMin: 2 },
+      { name: 'Bolton Prince Street (cnr)', road: 'Blackburn Road', offsetMin: 4, isMinor: true },
+      { name: 'Bolton, nr Slater Street', road: 'Blackburn Road', atco: '1800WA25881', offsetMin: 5, isMinor: true },
+      { name: 'Halliwell, nr Waterside Gardens', road: 'Waters Meeting Rd', offsetMin: 11, isMinor: true },
+      { name: 'Halliwell, nr Viola Street', road: 'Blackburn Road', offsetMin: 12, isMinor: true },
+      { name: 'Halliwell Old Road (cnr)', road: 'Blackburn Road', offsetMin: 12, isMinor: true },
+      { name: 'Astley Bridge Nell Street (Stop H)', road: 'Blackburn Road', offsetMin: 12, isMinor: true },
+      { name: 'Astley Bridge The Pineapple (Stop D)', road: 'Blackburn Road', offsetMin: 13 },
+      { name: 'Astley Bridge Hesketh Avenue (cnr)', road: 'Belmont / Andrew Ln', offsetMin: 13, isMinor: true },
+      { name: 'Bank Top, opp Whitegate Drive', road: 'Hill Cot Road', offsetMin: 15, isMinor: true },
+      { name: 'Bank Top Hill Cot Road (cnr)', road: 'Hill Cot Road', offsetMin: 15, isMinor: true },
+      { name: 'Bank Top, opp Hathaway Drive', road: 'Thornham Drive', offsetMin: 16, isMinor: true },
+      { name: 'Bank Top Thornham Drive (N-bound)', road: 'Thornham Drive', offsetMin: 17 },
+      { name: 'Bank Top, nr Lakenheath Drive', road: 'Thornham Drive', offsetMin: 19, isMinor: true },
+      { name: 'Bank Top, opp Crundale Road', road: 'Andrew Lane', offsetMin: 19, isMinor: true },
+      { name: 'Eagley Andrew Lane (Stop A)', road: 'Andrew Lane', offsetMin: 21, isMinor: true },
+      { name: 'Eagley, nr Kermoor Avenue', road: 'Blackburn Road', offsetMin: 22, isMinor: true },
+      { name: 'Eagley, nr Blackburn Road', road: 'Hough Lane', offsetMin: 23, isMinor: true },
+      { name: 'Eagley Terminus (on)', road: 'Eagley', note: '終點站', offsetMin: 25 }
+    ], {
+      0: [53.5760, -2.4280], 2: [53.5802, -2.4283], 9: [53.5997, -2.4337],
+      14: [53.6065, -2.4305], 17: [53.6042, -2.4310], 20: [53.6092, -2.4265]
+    });
+
+    const ROUTE_537_TO_BOLTON = buildFullStops([
+      { name: 'Eagley Terminus (on)', road: 'Eagley', offsetMin: 0 },
+      { name: 'Eagley, opp Kermoor Avenue', road: 'Blackburn Road', offsetMin: 1, isMinor: true },
+      { name: 'Bank Top, nr Crundale Road', road: 'Andrew Lane', offsetMin: 3, isMinor: true },
+      { name: 'Bank Top, opp Lakenheath Drive', road: 'Thornham Drive', offsetMin: 4, isMinor: true },
+      { name: 'Bank Top Thornham Drive (S-bound)', road: 'Thornham Drive', offsetMin: 5 },
+      { name: 'Bank Top, opp Hill Cot Road', road: 'Hill Cot Road', offsetMin: 6, isMinor: true },
+      { name: 'Bank Top, nr Whitegate Drive', road: 'Hill Cot Road', offsetMin: 8, isMinor: true },
+      { name: 'Astley Bridge, nr Rainshaw Street', road: 'Blackburn Road', offsetMin: 10, isMinor: true },
+      { name: 'Astley Bridge The Pineapple (Stop E)', road: 'Blackburn Road', offsetMin: 11 },
+      { name: 'Astley Bridge Nell Street (Stop J)', road: 'Blackburn Road', offsetMin: 11, isMinor: true },
+      { name: 'Halliwell, opp Old Road', road: 'Blackburn Road', offsetMin: 11, isMinor: true },
+      { name: 'Halliwell, nr Waterside Gardens', road: 'Waters Meeting Rd', offsetMin: 13, isMinor: true },
+      { name: 'Bolton, opp Slater Street', road: 'Blackburn Road', offsetMin: 19, isMinor: true },
+      { name: 'Bolton, opp Prince Street', road: 'Blackburn Road', offsetMin: 20, isMinor: true },
+      { name: 'Bolton, opp Palace Street', road: 'Higher Bridge Street', offsetMin: 21, isMinor: true },
+      { name: 'Bolton, o/s Market Place', road: 'Bridge Street', offsetMin: 22 },
+      { name: 'Bolton, nr Howell Croft North', road: 'Howell Croft', offsetMin: 23, isMinor: true },
+      { name: 'Bolton Market (opp)', road: 'Ashburner Street', offsetMin: 24, isMinor: true },
+      { name: 'Bolton Interchange (Stand A)', road: 'Newport Street', atco: '1800BNIN0A1', offsetMin: 27 }
+    ], {
+      0: [53.6092, -2.4265], 4: [53.6065, -2.4305], 8: [53.5997, -2.4337],
+      12: [53.5873, -2.4301], 15: [53.5802, -2.4283], 18: [53.5760, -2.4280]
+    });
+
+    const ROUTE_1_TO_BOLTON = buildFullStops([
+      { name: 'Blackburn Bus Station (Stand 7)', road: 'Blackburn', offsetMin: 0 },
+      { name: 'Blackburn Interchange (Stand 1)', road: 'Blackburn', offsetMin: 1, isMinor: true },
+      { name: 'Blackburn, by Darwen Street', road: 'Darwen Street', offsetMin: 2, isMinor: true },
+      { name: 'Audley Lower, by Russell Street', road: 'Bolton Road', offsetMin: 4, isMinor: true },
+      { name: 'Hollin Bank, by Highfield Road', road: 'Bolton Road', offsetMin: 5, isMinor: true },
+      { name: 'Blackburn, by Infirmary Road', road: 'Bolton Road', offsetMin: 6, isMinor: true },
+      { name: 'Hollin Bank, opp Empire Theatre', road: 'Bolton Road', offsetMin: 7, isMinor: true },
+      { name: 'Ewood Hub (by)', road: 'Bolton Road', offsetMin: 9 },
+      { name: 'Ewood, adj Top o th Croft', road: 'Bolton Road', offsetMin: 10, isMinor: true },
+      { name: 'Ewood, by Branch Road', road: 'Bolton Road', offsetMin: 10, isMinor: true },
+      { name: 'Ewood, by Cravens Brow', road: 'Bolton Road', offsetMin: 12, isMinor: true },
+      { name: 'Ewood, by Boundary', road: 'Blackburn Road', offsetMin: 13, isMinor: true },
+      { name: 'Earcroft, opp Darwen Vale School', road: 'Blackburn Road', offsetMin: 14, isMinor: true },
+      { name: 'Darwen, adj Redvers Road', road: 'Blackburn Road', offsetMin: 15, isMinor: true },
+      { name: 'Darwen, adj The Anchor', road: 'Blackburn Road', offsetMin: 16, isMinor: true },
+      { name: 'Darwen, opp Lynwood Avenue', road: 'Blackburn Road', offsetMin: 16, isMinor: true },
+      { name: 'Darwen, by Pitville Street', road: 'Blackburn Road', offsetMin: 17, isMinor: true },
+      { name: 'Darwen, adj Argyle Street', road: 'Blackburn Road', offsetMin: 18, isMinor: true },
+      { name: 'Darwen, by Lloyd Street', road: 'Blackburn Road', offsetMin: 18, isMinor: true },
+      { name: 'Darwen, adj British Queen', road: 'Blackburn Road', offsetMin: 20, isMinor: true },
+      { name: 'Darwen, by Duckworth Street', road: 'Duckworth Street', offsetMin: 21, isMinor: true },
+      { name: 'Darwen Town Centre (Stand 1)', road: 'Market Street', offsetMin: 25 },
+      { name: 'Darwen, by India Mill', road: 'Bolton Road', offsetMin: 25, isMinor: true },
+      { name: 'Darwen, by Mill Gap Street', road: 'Bolton Road', offsetMin: 26, isMinor: true },
+      { name: 'Darwen, opp Huntington Drive', road: 'Bolton Road', offsetMin: 26, isMinor: true },
+      { name: 'Darwen, by Cross Street', road: 'Bolton Road', offsetMin: 27, isMinor: true },
+      { name: 'Darwen, adj Mayfield Flats', road: 'Bolton Road', offsetMin: 27, isMinor: true },
+      { name: 'Darwen, by Epworth Street', road: 'Bolton Road', offsetMin: 27, isMinor: true },
+      { name: 'Darwen, adj Maria Street', road: 'Bolton Road', offsetMin: 28, isMinor: true },
+      { name: 'Darwen, by Blackpool Street', road: 'Bolton Road', offsetMin: 28, isMinor: true },
+      { name: 'Darwen, adj Knowlesly Road', road: 'Bolton Road', offsetMin: 29, isMinor: true },
+      { name: 'Darwen, o/s West Cemetery', road: 'Bolton Road', offsetMin: 29, isMinor: true },
+      { name: 'Darwen Cemetery (by)', road: 'Bolton Road', offsetMin: 30, isMinor: true },
+      { name: 'Darwen, opp Bull Hill Cottages', road: 'Bolton Road', offsetMin: 30, isMinor: true },
+      { name: 'Cadshaw, opp Woodlea Chase', road: 'Bolton Road', offsetMin: 31, isMinor: true },
+      { name: 'Dimple, opp Moss Cottages', road: 'Blackburn Road', offsetMin: 34, isMinor: true },
+      { name: 'Dimple (at)', road: 'Blackburn Road', offsetMin: 34, isMinor: true },
+      { name: 'Egerton, opp The Cross Guns Inn', road: 'Blackburn Road', offsetMin: 35 },
+      { name: 'Egerton, opp Longworth Road', road: 'Blackburn Road', offsetMin: 35, isMinor: true },
+      { name: 'Egerton Vale (opp)', road: 'Blackburn Road', offsetMin: 36, isMinor: true },
+      { name: 'Dunscar Mason Street (cnr)', road: 'Blackburn Road', offsetMin: 36, isMinor: true },
+      { name: 'Dunscar War Memorial (at)', road: 'Blackburn Road', offsetMin: 37 },
+      { name: 'Dunscar, opp Shorefield Mount', road: 'Blackburn Road', offsetMin: 38, isMinor: true },
+      { name: 'Dunscar Bridge (nr)', road: 'Blackburn Road', offsetMin: 38, isMinor: true },
+      { name: 'Dunscar, o/s Reservoir', road: 'Blackburn Road', offsetMin: 39, isMinor: true },
+      { name: 'Eagley, opp Kermoor Avenue', road: 'Blackburn Road', offsetMin: 40, isMinor: true },
+      { name: 'Eagley Andrew Lane (Stop B)', road: 'Blackburn Road', offsetMin: 41, isMinor: true },
+      { name: 'Astley Bridge, opp Thorndyke Avenue', road: 'Blackburn Road', offsetMin: 41, isMinor: true },
+      { name: 'Astley Bridge, nr Rainshaw Street', road: 'Blackburn Road', offsetMin: 42, isMinor: true },
+      { name: 'Astley Bridge The Pineapple (Stop E)', road: 'Blackburn Road', note: '近 Queensbury / Asda 大路選擇 ⭐', offsetMin: 43 },
+      { name: 'Astley Bridge Nell Street (Stop J)', road: 'Blackburn Road', offsetMin: 43, isMinor: true },
+      { name: 'Halliwell, opp Old Road', road: 'Blackburn Road', offsetMin: 44, isMinor: true },
+      { name: 'Halliwell Elmfield Street (cnr)', road: 'Blackburn Road', offsetMin: 45, isMinor: true },
+      { name: 'Halliwell, nr Ulleswater Street', road: 'Blackburn Road', offsetMin: 45, isMinor: true },
+      { name: 'Halliwell, opp Draycott Street', road: 'Blackburn Road', offsetMin: 46, isMinor: true },
+      { name: 'Halliwell, opp Prospect Street', road: 'Blackburn Road', offsetMin: 46, isMinor: true },
+      { name: 'Bolton, opp Slater Street', road: 'Blackburn Road', offsetMin: 48, isMinor: true },
+      { name: 'Bolton, opp Prince Street', road: 'Blackburn Road', offsetMin: 49, isMinor: true },
+      { name: 'Bolton, opp Palace Street', road: 'Higher Bridge Street', offsetMin: 50, isMinor: true },
+      { name: 'Bolton, o/s Market Place', road: 'Bridge Street', offsetMin: 51 },
+      { name: 'Bolton, nr Howell Croft North', road: 'Howell Croft', offsetMin: 52, isMinor: true },
+      { name: 'Bolton, nr Cheadle Square', road: 'Cheadle Square', offsetMin: 53, isMinor: true },
+      { name: 'Bolton Interchange (Stand A)', road: 'Newport Street', atco: '1800BNIN0A1', offsetMin: 55 }
+    ], {
+      0: [53.7485, -2.4810], 7: [53.7295, -2.4885], 21: [53.6980, -2.4690],
+      37: [53.6228, -2.4322], 41: [53.6114, -2.4316], 49: [53.5997, -2.4337],
+      56: [53.5873, -2.4301], 59: [53.5802, -2.4283], 62: [53.5760, -2.4280]
+    });
+
+    function makePairDirections(origin, dest, stopsOut) {
+      const rev = [...stopsOut].reverse().map((s, idx) => ({
+        ...s,
+        offsetMin: idx * 3
+      }));
+      return [
+        { label: `${origin} - ${dest}`, origin, dest, stops: stopsOut },
+        { label: `${dest} - ${origin}`, origin: dest, dest: origin, stops: rev }
+      ];
+    }
+
+    const ROUTES_DATA = [
+      {
+        id: '534',
+        number: '534',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: false,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '單層・ADL E200 MMC (四缸柴油)',
+        bustimesSlug: '534-bolton-interchange-oldhams-estate-terminus',
+        fullBuiltIn: true,
+        schedule: { monSat: { first: '05:00', last: '23:40', freqMin: 15 }, sun: { first: '07:40', last: '23:40', freqMin: 30 } },
+        notice: '⭐ Queensbury Close 出市中心最穩陣首選！已內置 bustimes.org 官方全線站點（往市中心 20 站、返 Oldhams Estate 18 站），點任何車站地圖會即時飛去該站。',
+        directions: [
+          {
+            label: 'Oldhams Estate - Bolton',
+            origin: 'Oldhams Estate Terminus',
+            dest: 'Bolton Interchange (Stand A)',
+            stops: [
+              { name: 'Oldhams Estate Terminus (at)', road: 'Selkirk Road', lat: 53.6042, lng: -2.4352, atco: '1800WA05051', note: '距離 Queensbury Close 步行約 8 分鐘 ⭐', offsetMin: 0 },
+              { name: 'Oldhams Estate, opp Barlow Park Avenue', road: 'Selkirk Road', lat: 53.6037, lng: -2.4370, offsetMin: 1, isMinor: true },
+              { name: 'Oldhams Estate, adj Mackenzie Street', road: 'Oldhams Lane', lat: 53.6032, lng: -2.4388, offsetMin: 1, isMinor: true },
+              { name: 'Oldhams Estate, nr Miller Street', road: 'Oldhams Lane', lat: 53.6025, lng: -2.4398, offsetMin: 2, isMinor: true },
+              { name: 'Astley Bridge, nr Logan Street', road: 'Oldhams Lane', lat: 53.6018, lng: -2.4389, offsetMin: 3, isMinor: true },
+              { name: 'Astley Bridge, nr Westminster Road', road: 'Westminster Road', lat: 53.6011, lng: -2.4376, note: '近 Queensbury 另一入口', offsetMin: 3, isMinor: true },
+              { name: 'Astley Bridge The Pineapple (Stop E)', road: 'Blackburn Road', lat: 53.5997, lng: -2.4337, note: 'Astley Bridge 中心・可轉 1 號線', offsetMin: 5 },
+              { name: 'Astley Bridge Nell Street (Stop J)', road: 'Blackburn Road', lat: 53.5982, lng: -2.4330, note: '近 Asda / Lidl', offsetMin: 5, isMinor: true },
+              { name: 'Halliwell, opp Old Road', road: 'Blackburn Road', lat: 53.5964, lng: -2.4322, offsetMin: 6, isMinor: true },
+              { name: 'Halliwell Elmfield Street (cnr)', road: 'Blackburn Road', lat: 53.5948, lng: -2.4317, offsetMin: 7, isMinor: true },
+              { name: 'Halliwell, nr Ulleswater Street', road: 'Blackburn Road', lat: 53.5930, lng: -2.4312, offsetMin: 8, isMinor: true },
+              { name: 'Halliwell, opp Draycott Street', road: 'Blackburn Road', lat: 53.5914, lng: -2.4309, offsetMin: 9, isMinor: true },
+              { name: 'Halliwell, opp Prospect Street', road: 'Blackburn Road', lat: 53.5896, lng: -2.4306, offsetMin: 10, isMinor: true },
+              { name: 'Bolton, opp Slater Street', road: 'Blackburn Road', lat: 53.5873, lng: -2.4301, offsetMin: 12, isMinor: true },
+              { name: 'Bolton, opp Prince Street', road: 'Blackburn Road', lat: 53.5852, lng: -2.4296, offsetMin: 12, isMinor: true },
+              { name: 'Bolton, opp Palace Street', road: 'Higher Bridge Street', lat: 53.5829, lng: -2.4290, offsetMin: 14, isMinor: true },
+              { name: 'Bolton, o/s Market Place', road: 'Bridge Street', lat: 53.5802, lng: -2.4283, note: '市中心商場', offsetMin: 14 },
+              { name: 'Bolton Post Office (opp)', road: 'Deansgate / Bradshawgate', lat: 53.5786, lng: -2.4279, offsetMin: 16, isMinor: true },
+              { name: 'Bolton Market (opp)', road: 'Ashburner Street', lat: 53.5774, lng: -2.4285, note: 'Bolton 街市', offsetMin: 17, isMinor: true },
+              { name: 'Bolton Interchange (Stand A)', road: 'Newport Street', lat: 53.5760, lng: -2.4280, atco: '1800BNIN0A1', note: '終點站', offsetMin: 19 }
+            ]
+          },
+          {
+            label: 'Bolton - Oldhams Estate',
+            origin: 'Bolton Interchange (Stand C)',
+            dest: 'Oldhams Estate Terminus',
+            stops: [
+              { name: 'Bolton Interchange (Stand C)', road: 'Newport Street', lat: 53.5760, lng: -2.4280, atco: '1800BNIN0C1', note: '月台 Stand C 上車', offsetMin: 0 },
+              { name: 'Bolton, opp Wood Street', road: 'Bradshawgate', lat: 53.5782, lng: -2.4276, atco: '1800WA16431', offsetMin: 2, isMinor: true },
+              { name: 'Bolton Market Place (Stop GG)', road: 'Bridge Street', lat: 53.5802, lng: -2.4283, atco: '1800WA19111', note: '市中心商場', offsetMin: 3 },
+              { name: 'Bolton Prince Street (cnr)', road: 'Blackburn Road', lat: 53.5852, lng: -2.4296, offsetMin: 4, isMinor: true },
+              { name: 'Bolton, nr Slater Street', road: 'Blackburn Road', lat: 53.5873, lng: -2.4301, atco: '1800WA25881', offsetMin: 5, isMinor: true },
+              { name: 'Halliwell, nr Prospect Street', road: 'Blackburn Road', lat: 53.5896, lng: -2.4306, offsetMin: 6, isMinor: true },
+              { name: 'Halliwell, nr Draycott Street', road: 'Blackburn Road', lat: 53.5914, lng: -2.4309, offsetMin: 7, isMinor: true },
+              { name: 'Halliwell, opp Ulleswater Street', road: 'Blackburn Road', lat: 53.5930, lng: -2.4312, offsetMin: 8, isMinor: true },
+              { name: 'Halliwell, nr Viola Street', road: 'Blackburn Road', lat: 53.5947, lng: -2.4317, offsetMin: 9, isMinor: true },
+              { name: 'Halliwell Old Road (cnr)', road: 'Blackburn Road', lat: 53.5964, lng: -2.4322, offsetMin: 10, isMinor: true },
+              { name: 'Astley Bridge Nell Street (Stop H)', road: 'Blackburn Road', lat: 53.5982, lng: -2.4330, note: '近 Asda / Lidl', offsetMin: 11, isMinor: true },
+              { name: 'Astley Bridge The Pineapple (Stop C)', road: 'Blackburn Road', lat: 53.5997, lng: -2.4337, offsetMin: 12 },
+              { name: 'Astley Bridge, opp Westminster Road', road: 'Westminster Road', lat: 53.6011, lng: -2.4376, offsetMin: 13, isMinor: true },
+              { name: 'Astley Bridge, opp Logan Street', road: 'Oldhams Lane', lat: 53.6018, lng: -2.4389, offsetMin: 13, isMinor: true },
+              { name: 'Oldhams Estate, opp Miller Street', road: 'Oldhams Lane', lat: 53.6025, lng: -2.4398, offsetMin: 14, isMinor: true },
+              { name: 'Oldhams Estate, nr Mackenzie Street', road: 'Oldhams Lane', lat: 53.6032, lng: -2.4388, offsetMin: 15, isMinor: true },
+              { name: 'Oldhams Estate, nr Barlow Park Avenue', road: 'Selkirk Road', lat: 53.6037, lng: -2.4370, offsetMin: 16, isMinor: true },
+              { name: 'Oldhams Estate Terminus (at)', road: 'Selkirk Road', lat: 53.6042, lng: -2.4352, atco: '1800WA05051', note: '落車步行約 8 分鐘返 Queensbury Close', offsetMin: 17 }
+            ]
+          }
+        ]
+      },
+      {
+        id: '535',
+        number: '535',
+        operator: 'Preston Bus (跨區線)',
+        isBee: false,
+        isEV: false,
+        fare: 'Preston Bus 車費 (部分 Bee 聯票未必適用)',
+        fleetTag: '單層・ADL E200 (四缸柴油)',
+        bustimesSlug: '535-blackburn-bolton-via-belmont',
+        fullBuiltIn: true,
+        schedule: {
+          monSat: { fixedTimes: ['06:48', '08:58', '10:58', '12:58', '14:58', '17:03'], fixedTimesDir1: ['07:48', '09:58', '11:58', '13:58', '15:58', '18:08'] },
+          sun: null
+        },
+        notice: '⚠️ 已轉由 Preston Bus 營運並延長至 Blackburn（已內置 bustimes.org 全線 52／51 個真實車站！）。【星期日全日無車】，星期一至六約每 2 小時一班。',
+        directions: [
+          { label: 'Blackburn to Bolton via Belmont', origin: 'Blackburn Bus Station', dest: 'Bolton Interchange', stops: ROUTE_535_TO_BOLTON },
+          { label: 'Bolton via Belmont to Blackburn', origin: 'Bolton Interchange (Stand C)', dest: 'Blackburn Arrival Stand', stops: ROUTE_535_TO_BLACKBURN }
+        ]
+      },
+      {
+        id: '537',
+        number: '537',
+        operator: 'Diamond Bus North West (Bee)',
+        isBee: true,
+        isEV: false,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '單層・ADL E200 MMC (四缸柴油)',
+        bustimesSlug: '537-bolton-interchange-eagley-terminus',
+        fullBuiltIn: true,
+        schedule: { monSat: { first: '07:05', last: '23:37', freqMin: 60 }, sun: { first: '08:23', last: '23:10', freqMin: 60 } },
+        notice: '經 Astley Bridge、Bank Top 及 Eagley 嘅 Bee Network 路線（已內置 bustimes.org 全線 19／21 個真實車站）。',
+        directions: [
+          { label: 'Eagley - Astley Bridge - Bolton', origin: 'Eagley Terminus', dest: 'Bolton Interchange', stops: ROUTE_537_TO_BOLTON },
+          { label: 'Bolton - Astley Bridge - Eagley', origin: 'Bolton Interchange (Stand C)', dest: 'Eagley Terminus', stops: ROUTE_537_TO_EAGLEY }
+        ]
+      },
+      {
+        id: '1',
+        number: '1',
+        operator: 'The Blackburn Bus Company',
+        isBee: false,
+        isEV: false,
+        fare: '跨區單程 (藍白塗裝・非 Bee Network)',
+        fleetTag: '單層・ADL E200 MMC (四缸柴油)',
+        bustimesSlug: '1-blackburn-darwen-astley-bridge-bolton',
+        fullBuiltIn: true,
+        schedule: { monSat: { first: '05:55', last: '22:30', freqMin: 15 }, sun: { first: '08:00', last: '22:10', freqMin: 30 } },
+        notice: '藍白跨區幹線！往 Bolton 方向已內置 bustimes.org 全線 63 個真實站點，反方向一開亦會自動同步 bustimes.org 全部站。',
+        directions: [
+          { label: 'Blackburn - Darwen - Astley Bridge - Bolton', origin: 'Blackburn Bus Station', dest: 'Bolton Interchange', stops: ROUTE_1_TO_BOLTON },
+          {
+            label: 'Bolton - Astley Bridge - Darwen - Blackburn',
+            origin: 'Bolton Interchange',
+            dest: 'Blackburn Bus Station',
+            stops: [...ROUTE_1_TO_BOLTON].reverse().map((s, idx) => ({ ...s, offsetMin: idx }))
+          }
+        ]
+      },
+      {
+        id: '8',
+        number: '8',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: true,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '⚡ 純電雙層・BYD E400EV / Electroliner',
+        bustimesSlug: '8-shudehill-interchange-bolton-interchange',
+        schedule: { monSat: { first: '04:55', last: '23:45', freqMin: 12 }, sun: { first: '06:50', last: '23:30', freqMin: 15 } },
+        notice: 'Bolton 往返曼城 Shudehill 主力純電雙層線！開啟此線會自動從 bustimes.org 載入全線全部站。',
+        directions: makePairDirections('Bolton Interchange', 'Manchester Shudehill', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Farnworth Bus Station', road: 'King Street', lat: 53.5453, lng: -2.3982, offsetMin: 14 },
+          { name: 'Kearsley Roundabout', road: 'Manchester Road', lat: 53.5335, lng: -2.3765, offsetMin: 19 },
+          { name: 'Pendlebury (opp Hospital)', road: 'Bolton Road', lat: 53.5078, lng: -2.3230, offsetMin: 30 },
+          { name: 'Salford Shopping Centre', road: 'Pendleton', lat: 53.4892, lng: -2.2830, offsetMin: 40 },
+          { name: 'Manchester Shudehill Interchange', road: 'City Centre', lat: 53.4857, lng: -2.2389, offsetMin: 55 }
+        ])
+      },
+      {
+        id: '36',
+        number: '36',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: true,
+        fare: '£2 單程 (部分週末設通宵班次)',
+        fleetTag: '⚡ 純電雙層・BYD E400EV / 柴油雙層',
+        bustimesSlug: '36-manchester-piccadilly-gardens-bolton-interchange',
+        schedule: { monSat: { first: '00:05', last: '23:55', freqMin: 15 }, sun: { first: '00:30', last: '23:40', freqMin: 20 } },
+        notice: 'Bolton 經 Farnworth、Walkden、Swinton 往返曼城 Piccadilly！週末深夜設通宵車，開啟自動載入全站。',
+        directions: makePairDirections('Bolton Interchange', 'Manchester Piccadilly', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Royal Bolton Hospital (near)', road: 'Minerva Road', lat: 53.5542, lng: -2.4050, offsetMin: 12 },
+          { name: 'Farnworth Bus Station', road: 'King Street', lat: 53.5453, lng: -2.3982, offsetMin: 17 },
+          { name: 'Walkden Town Centre', road: 'Bolton Road', lat: 53.5247, lng: -2.3990, offsetMin: 26 },
+          { name: 'Swinton Civic Centre', road: 'Chorley Road', lat: 53.5112, lng: -2.3418, offsetMin: 37 },
+          { name: 'Manchester Piccadilly Gardens', road: 'City Centre', lat: 53.4809, lng: -2.2371, offsetMin: 60 }
+        ])
+      },
+      {
+        id: '37',
+        number: '37',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: true,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '⚡ 純電雙層・BYD E400EV',
+        bustimesSlug: '37-manchester-piccadilly-gardens-bolton-interchange',
+        schedule: { monSat: { first: '05:10', last: '23:30', freqMin: 15 }, sun: { first: '07:20', last: '23:10', freqMin: 20 } },
+        notice: '與 36 號線聯合提供頻密班次往返曼城 Piccadilly（經 Farnworth 及 Swinton），開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Manchester Piccadilly', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Farnworth Bus Station', road: 'King Street', lat: 53.5453, lng: -2.3982, offsetMin: 15 },
+          { name: 'Walkden Town Centre', road: 'Bolton Road', lat: 53.5247, lng: -2.3990, offsetMin: 25 },
+          { name: 'Swinton Civic Centre', road: 'Chorley Road', lat: 53.5112, lng: -2.3418, offsetMin: 36 },
+          { name: 'Manchester Piccadilly Gardens', road: 'City Centre', lat: 53.4809, lng: -2.2371, offsetMin: 58 }
+        ])
+      },
+      {
+        id: '125',
+        number: '125',
+        operator: 'Stagecoach Merseyside & South Lancs',
+        isBee: false,
+        isEV: false,
+        fare: '跨區車費 (Stagecoach・非 Bee Network)',
+        fleetTag: '雙層・Scania N230UD (五缸獨有聲底)',
+        bustimesSlug: '125-preston-chorley-bolton',
+        schedule: { monSat: { first: '06:00', last: '23:05', freqMin: 15 }, sun: { first: '08:15', last: '22:30', freqMin: 30 } },
+        notice: '往 Horwich、Middlebrook、Chorley 及 Preston 跨區幹線！常見 Scania 五缸雙層巴，開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Preston Bus Station', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Chorley New Road / Queens Park', road: 'Chorley New Road', lat: 53.5798, lng: -2.4410, offsetMin: 6 },
+          { name: 'Heaton (Bolton School)', road: 'Chorley New Road', lat: 53.5825, lng: -2.4565, offsetMin: 11 },
+          { name: 'Horwich Crown Roundabout', road: 'Chorley New Road', lat: 53.5912, lng: -2.5390, offsetMin: 24 },
+          { name: 'Chorley Interchange', road: 'Chorley', lat: 53.6532, lng: -2.6285, offsetMin: 46 },
+          { name: 'Preston Bus Station', road: 'Preston', lat: 53.7618, lng: -2.6960, offsetMin: 80 }
+        ])
+      },
+      {
+        id: '471',
+        number: '471',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: true,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '⚡ 純電雙層・StreetDeck Electroliner',
+        bustimesSlug: '471-bolton-bury-rochdale',
+        schedule: { monSat: { first: '05:00', last: '23:35', freqMin: 12 }, sun: { first: '07:10', last: '23:15', freqMin: 20 } },
+        notice: '經 Bury 往返 Rochdale 嘅高頻骨幹線，常用新款黃色純電雙層巴，開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Rochdale Interchange', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Breightmet', road: 'Bury Road', lat: 53.5835, lng: -2.3880, offsetMin: 12 },
+          { name: 'Bury Interchange', road: 'Bury', lat: 53.5916, lng: -2.2974, offsetMin: 28 },
+          { name: 'Heywood', road: 'York Street', lat: 53.5910, lng: -2.2215, offsetMin: 43 },
+          { name: 'Rochdale Interchange', road: 'Rochdale', lat: 53.6152, lng: -2.1558, offsetMin: 58 }
+        ])
+      },
+      {
+        id: '501',
+        number: '501',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: false,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '單層・ADL E200 MMC / 雙層',
+        bustimesSlug: '501-johnson-fold-estate-farnworth-bus-station',
+        schedule: { monSat: { first: '05:30', last: '23:30', freqMin: 10 }, sun: { first: '07:45', last: '23:10', freqMin: 15 } },
+        notice: '直達 Royal Bolton Hospital 醫院及 Farnworth 嘅高頻市內線，開啟自動同步全站。',
+        directions: makePairDirections('Johnson Fold Estate', 'Farnworth Bus Station', [
+          { name: 'Johnson Fold Estate', road: 'Montserrat Road', lat: 53.5935, lng: -2.4730, offsetMin: 0 },
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 18 },
+          { name: 'Royal Bolton Hospital', road: 'Minerva Road', lat: 53.5535, lng: -2.4048, offsetMin: 30 },
+          { name: 'Farnworth Bus Station', road: 'King Street', lat: 53.5453, lng: -2.3982, offsetMin: 37 }
+        ])
+      },
+      {
+        id: '524',
+        number: '524',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: false,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '單層／雙層・Wright StreetDeck',
+        bustimesSlug: '524-bolton-little-lever-radcliffe-bury',
+        schedule: { monSat: { first: '05:25', last: '23:25', freqMin: 15 }, sun: { first: '08:00', last: '23:00', freqMin: 30 } },
+        notice: '經 Little Lever 及 Radcliffe 往返 Bury，開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Bury Interchange', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Little Lever Tesco', road: 'Market Street', lat: 53.5628, lng: -2.3698, offsetMin: 18 },
+          { name: 'Radcliffe Bus Station', road: 'Radcliffe', lat: 53.5618, lng: -2.3268, offsetMin: 30 },
+          { name: 'Bury Interchange', road: 'Bury', lat: 53.5916, lng: -2.2974, offsetMin: 44 }
+        ])
+      },
+      {
+        id: '526',
+        number: '526',
+        operator: 'Diamond Bus North West (Bee)',
+        isBee: true,
+        isEV: false,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '單層・ADL E200 MMC (四缸柴油)',
+        bustimesSlug: '526-bolton-barrow-bridge',
+        schedule: { monSat: { first: '07:00', last: '23:10', freqMin: 30 }, sun: { first: '09:00', last: '22:10', freqMin: 60 } },
+        notice: '往返 Moss Bank Park 及 Barrow Bridge 熱門郊遊線，開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Barrow Bridge', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Halliwell Road', road: 'Halliwell', lat: 53.5880, lng: -2.4430, offsetMin: 9 },
+          { name: 'Moss Bank Park', road: 'Moss Bank Way', lat: 53.5985, lng: -2.4630, offsetMin: 16 },
+          { name: 'Barrow Bridge Terminus', road: 'Barrow Bridge Rd', lat: 53.6032, lng: -2.4738, offsetMin: 22 }
+        ])
+      },
+      {
+        id: '527',
+        number: '527',
+        operator: 'Diamond Bus North West (Bee)',
+        isBee: true,
+        isEV: false,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '單層・ADL E200 MMC (四缸柴油)',
+        bustimesSlug: '527-bolton-halliwell-smithills',
+        schedule: { monSat: { first: '07:15', last: '22:45', freqMin: 30 }, sun: { first: '09:15', last: '22:15', freqMin: 60 } },
+        notice: '經 Halliwell 往返 Smithills，開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Smithills', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Halliwell Road', road: 'Halliwell', lat: 53.5880, lng: -2.4430, offsetMin: 9 },
+          { name: 'Smithills Dean Road', road: 'Smithills', lat: 53.6005, lng: -2.4560, offsetMin: 18 }
+        ])
+      },
+      {
+        id: '541',
+        number: '541',
+        operator: 'Diamond Bus North West (Bee)',
+        isBee: true,
+        isEV: false,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '單層・ADL E200 MMC',
+        bustimesSlug: '541-bolton-toppings',
+        schedule: { monSat: { first: '06:50', last: '23:20', freqMin: 30 }, sun: { first: '08:50', last: '22:50', freqMin: 60 } },
+        notice: '經 Tonge Moor 及 Bromley Cross 往返 Toppings，開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Toppings', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Tonge Moor Road', road: 'Tonge Moor', lat: 53.5912, lng: -2.4110, offsetMin: 10 },
+          { name: 'Bromley Cross Station', road: 'Chapeltown Rd', lat: 53.6135, lng: -2.4095, offsetMin: 20 },
+          { name: 'Toppings', road: 'Toppings', lat: 53.6175, lng: -2.4190, offsetMin: 25 }
+        ])
+      },
+      {
+        id: '561',
+        number: '561',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: false,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '單層・ADL E200 MMC',
+        bustimesSlug: '561-bolton-interchange-bolton-interchange',
+        schedule: { monSat: { first: '06:00', last: '23:15', freqMin: 15 }, sun: { first: '08:00', last: '22:45', freqMin: 30 } },
+        notice: 'Bolton 市內循環線（經 Withins / Breightmet），開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Withins (Circular)', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Bury Road', road: 'Tonge Fold', lat: 53.5815, lng: -2.4040, offsetMin: 9 },
+          { name: 'Withins Estate', road: 'Deepdale Road', lat: 53.5880, lng: -2.3850, offsetMin: 17 },
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 32 }
+        ])
+      },
+      {
+        id: '571',
+        number: '571',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: false,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '單層・ADL E200 MMC',
+        bustimesSlug: '571-bolton-interchange-bolton-interchange',
+        schedule: { monSat: { first: '06:10', last: '23:10', freqMin: 20 }, sun: { first: '08:10', last: '22:40', freqMin: 30 } },
+        notice: 'Bolton 市內循環線（經 Great Lever / Royal Bolton Hospital 方向），開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Great Lever (Circular)', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Great Lever', road: 'Rishton Lane', lat: 53.5625, lng: -2.4270, offsetMin: 10 },
+          { name: 'Lever Edge Lane', road: 'Great Lever', lat: 53.5585, lng: -2.4375, offsetMin: 16 },
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 28 }
+        ])
+      },
+      {
+        id: '575',
+        number: '575',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: true,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '⚡ 純電雙層／柴油雙層',
+        bustimesSlug: '575-bolton-horwich-old-links-wigan',
+        schedule: { monSat: { first: '05:25', last: '23:25', freqMin: 15 }, sun: { first: '07:40', last: '23:05', freqMin: 30 } },
+        notice: '去 Middlebrook Retail Park 掃貨及 Wigan 必搭幹線！開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Wigan Bus Station', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Lostock', road: 'Chorley New Road', lat: 53.5778, lng: -2.4960, offsetMin: 15 },
+          { name: 'Middlebrook Retail Park', road: 'The Linkway', lat: 53.5806, lng: -2.5345, note: '大型商場 / Tesco Extra', offsetMin: 23 },
+          { name: 'Horwich Town Centre', road: 'Lee Lane', lat: 53.5935, lng: -2.5465, offsetMin: 31 },
+          { name: 'Wigan Bus Station', road: 'Wigan', lat: 53.5468, lng: -2.6335, offsetMin: 56 }
+        ])
+      },
+      {
+        id: '582',
+        number: '582',
+        operator: 'Go North West (Bee Network)',
+        isBee: true,
+        isEV: true,
+        fare: '£2 單程 (60分鐘免費轉乘)',
+        fleetTag: '⚡ 純電雙層・BYD E400EV',
+        bustimesSlug: '582-bolton-atherton-leigh',
+        schedule: { monSat: { first: '05:15', last: '23:40', freqMin: 10 }, sun: { first: '07:15', last: '23:20', freqMin: 15 } },
+        notice: '經 Daubhill、Over Hulton、Atherton 往返 Leigh 嘅超密純電雙層線，開啟自動同步全站。',
+        directions: makePairDirections('Bolton Interchange', 'Leigh Bus Station', [
+          { name: 'Bolton Interchange', road: 'Newport Street', lat: 53.5760, lng: -2.4280, offsetMin: 0 },
+          { name: 'Daubhill', road: 'St Helens Road', lat: 53.5648, lng: -2.4480, offsetMin: 9 },
+          { name: 'Over Hulton Four Lane Ends', road: 'St Helens Road', lat: 53.5498, lng: -2.4675, offsetMin: 17 },
+          { name: 'Atherton Punch Bowl', road: 'Market Street', lat: 53.5238, lng: -2.4945, offsetMin: 27 },
+          { name: 'Leigh Bus Station', road: 'King Street', lat: 53.4978, lng: -2.5175, offsetMin: 39 }
+        ])
+      }
+    ];
+
+    /* ============================================================================
+     * 4. 應用程式狀態
+     * ============================================================================ */
+    const DEFAULT_BOOKMARKS = [
+      { routeId: '534', dirIdx: 0, stopIdx: 0 },
+      { routeId: '535', dirIdx: 0, stopIdx: 35 },
+      { routeId: '1', dirIdx: 0, stopIdx: 49 }
+    ];
+
+    function loadSavedBookmarks() {
+      try {
+        const raw = safeStorageGet('bolton_bee_bookmarks_v3');
+        if (!raw) return [...DEFAULT_BOOKMARKS];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) && parsed.length > 0 ? parsed : [...DEFAULT_BOOKMARKS];
+      } catch (e) {
+        return [...DEFAULT_BOOKMARKS];
+      }
+    }
+
+    const state = {
+      activeTab: 'bookmarks',
+      selectedRouteId: '534',
+      selectedDirIdx: 0,
+      expandedStopIdx: 0,
+      mobileDetailOpen: false,
+      searchQuery: '',
+      keypadVisible: true,
+      filterType: 'all',
+      showAllStops: true,
+      miniMapExpanded: false,
+      darkMode: safeStorageGet('bolton_bee_dark_v2') === '1',
+      lang: safeStorageGet('bolton_bee_lang_v1', 'zh'),
+      tileProvider: safeStorageGet('bolton_bee_tile_v1', 'osm'),
+      bookmarks: loadSavedBookmarks(),
+      alightingAlert: null,
+      liveVehicles: [],
+      liveLastUpdated: null,
+      liveState: 'loading',
+      atcoCoordsMap: new Map(),
+      atcoCoordsLoaded: false,
+      syncingRoutes: new Set(),
+      syncingAll: false
+    };
+
+    /* ============================================================================
+     * 5. 中英雙語翻譯引擎 (Traditional Chinese / UK English)
+     * ============================================================================ */
+    const I18N = {
+      zh: {
+        langBtn: 'EN',
+        installApp: '安裝 App',
+        refreshLive: '刷新實時',
+        bookmarksTitle: '⭐ 常用巴士站即時預報',
+        bookmarksSub: '已預設 Queensbury Close 附近常用線',
+        addRoute: '＋ 加路線',
+        keypadPlaceholder: '按下方數字鍵盤揀路線...',
+        searchPlaceholder: '輸入英文站名或號碼 (如 Astley, 534)...',
+        switchToText: '🔤 打字搵站',
+        switchToKeypad: '🔢 數字鍵盤',
+        filterAll: '全部 (18)',
+        filterBee: '🐝 Bee',
+        filterCross: '跨區',
+        filterEv: '⚡ 純電',
+        syncAll: '⚡ 全線同步全站',
+        syncing: '⏳ 同步中...',
+        locate: '📍 定位',
+        townCentre: '🏙️ 市中心',
+        mapSourcePrefix: '🗺️ 圖源: ',
+        loadNearbyStops: '🚏 載入附近真實巴士站',
+        loadingStops: '⏳ 載入巴士站...',
+        loadingBuses: '載入實時巴士中...',
+        mobBookmarks: '收藏到站',
+        mobRoutes: '搵路線',
+        mobMap: '實時地圖',
+        deskBookmarks: '⭐ 收藏',
+        deskRoutes: '🚌 搵路線',
+        deskMap: '🗺️ 實時地圖',
+        ukTimePrefix: '英國(週{day}) {time}',
+        statusUpdating: '更新 GPS...',
+        statusLiveCount: '實時 {n} 架車',
+        statusTimetable: '時間表模式',
+        toastInstalled: '✅ 已成功安裝 Bolton Bee Bus 到手機主畫面！',
+        toastRefreshed: '📡 已刷新！Bolton 區內現有 {n} 架實時巴士',
+        toastLiveFail: '⚠️ 實時數據暫時連線受限，已自動顯示官方時間表',
+        toastSyncRouteOk: '✅ {num} 號已同步 bustimes.org 共 {n} 個站！',
+        toastSyncRouteKeep: 'ℹ️ {num} 號保持內置車站資料',
+        toastSyncRouteFail: '⚠️ 無法直連 bustimes.org，已保留 {num} 號內置車站',
+        toastSyncAllStart: '⚡ 開始逐條同步 18 條路線嘅 bustimes.org 全站資料...',
+        toastSyncAllDone: '✅ 同步完成（成功更新 {n} 條路線全站資料）',
+        toastAutoEsri: '🗺️ 已自動切換至免費 Esri 街道地圖',
+        toastSwitchTile: '🗺️ 已切換地圖圖源：{name}',
+        toastNoGeo: '⚠️ 瀏覽器不支援 GPS 定位',
+        toastGettingGeo: '📍 正在獲取你的定位...',
+        toastGeoFail: '⚠️ 無法取得定位，請檢查瀏覽器權限',
+        toastOsmLoaded: '🚏 已載入畫面內 {n} 個真實巴士站',
+        toastOsmBusy: '⚠️ OpenStreetMap 繁忙，請縮近地圖再試',
+        toastBmRemoved: '已從常用收藏移除',
+        toastBmAdded: '⭐ 已加入常用收藏！',
+        toastBmRemovedOne: '已移除此收藏車站',
+        toastAlertSet: '🔔 已設定「{stop}」落車提示，記得提早撳紅掣！',
+        toastLangSwitched: '已切換至繁體中文介面',
+        mapCounterOk: '📡 Bolton 實時巴士：{n} 架行駛中',
+        mapCounterWait: '📡 實時 GPS 連線中／暫無行駛中訊號',
+        queensburyPopup: '<b>🏠 Queensbury Close</b><br/>行 8 分鐘到 534 總站・5 分鐘到 535 站',
+        yourLocation: '<b>📍 你的目前位置</b>',
+        popupViewRoute: '睇 {line} 號路線詳情 →',
+        popupReg: '車牌：{reg}',
+        popupRegUnknown: '未提供',
+        popupOsmLink: '去 bustimes 睇該站實時班次 ↗',
+        busStopDefault: '巴士站',
+        keypadDel: '⌫ 退格',
+        keypadClr: '✕ 清除',
+        noRouteFound: '搵唔到符合「{q}」嘅路線',
+        clearSearch: '清除搜尋',
+        evTag: '⚡純電',
+        toPrefix: '往 ',
+        fromPrefix: '起點：',
+        liveCars: '● {n}車實時',
+        fullStopsTag: '{n}站全表',
+        tapToSyncTag: '點開同步全站',
+        noBookmarksTitle: '未有收藏巴士站',
+        noBookmarksSub: '去「搵路線」點開任何巴士站撳星星即可收藏',
+        findRoutesNow: '即刻搵路線',
+        noSunday: '星期日無車',
+        tryAlt: '改搭 534 / 1',
+        ended: '現已收車',
+        firstBus: '頭班 {t}',
+        dueTop: '即將',
+        dueSub: '到站',
+        dueFull: '即將到站',
+        minUnit: '分鐘',
+        nextBus: '下班 {n}分',
+        remove: '移除',
+        stopsCount: '共 {n} 站',
+        reverseDir: '⇅ 對調方向',
+        liveTracked: '📡 {n} 架實時追蹤中',
+        showPrefix: '顯示：',
+        showAll: '全部站 (All)',
+        showMajor: '只睇主要站',
+        expandMap: '🔽 放大地圖',
+        shrinkMap: '🔼 縮小地圖',
+        syncBustimes: '🔄 同步 bustimes 全站',
+        bustimesPage: 'bustimes 原頁 ↗',
+        fitRoute: '🗺️ 睇全線',
+        tapStopHint: '點站即飛去定位',
+        noSundayDetail: '⚠️ 此路線星期日全日無班次（建議改搭 534 或 1 號線）',
+        endedDetail: '🌙 現已收車・預計頭班車：{t}',
+        badgeLive: '實時 GPS',
+        badgeOfficial: '官方表',
+        badgeSched: '預定班次',
+        distApprox: '約{km}km',
+        dayDepartures: '當日 bustimes.org 班次時間 ({n} 班)：',
+        savedBtn: '⭐ 已收藏',
+        saveBtn: '☆ 收藏此站',
+        alertBtn: '🔔 落車提示',
+        bustimesLiveBtn: '📡 bustimes 實時 ↗',
+        alightingBanner: '落車提示已開啟：{num} 號「{stop}」',
+        cancel: '取消',
+        installTitle: '安裝成手機獨立 App',
+        installSub: '全螢幕無網址列・桌面黃色 Bee Bus 圖示',
+        installNativeBtn: '⚡ 一鍵安裝 Bolton Bee Bus 到主畫面',
+        installClose: '明白，返去睇車',
+        installStepsHtml: `
+          <div class="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700">
+            <div class="font-black text-sm text-zinc-900 dark:text-zinc-100 mb-1.5">🍎 iPhone / iPad（Safari）</div>
+            <ol class="list-decimal list-inside space-y-1 text-zinc-600 dark:text-zinc-300 font-medium">
+              <li>用手機 <b>Safari</b> 開啟呢個網頁（已獨立部署嘅網址）。</li>
+              <li>撳底部中間嘅 <b>「分享」圖示（方格加向上箭嘴 ⬆️）</b>。</li>
+              <li>向下碌撳 <b>「加入主畫面」（Add to Home Screen）</b>。</li>
+              <li>撳右上角 <b>「新增」</b>，桌面就會多咗個黃色 🐝 App！</li>
+            </ol>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700">
+            <div class="font-black text-sm text-zinc-900 dark:text-zinc-100 mb-1.5">🤖 Android（Chrome）</div>
+            <ol class="list-decimal list-inside space-y-1 text-zinc-600 dark:text-zinc-300 font-medium">
+              <li>用手機 <b>Chrome</b> 開啟呢個網頁。</li>
+              <li>撳右上角 <b>「⋮」選單</b>。</li>
+              <li>揀 <b>「加到主畫面」</b> 或 <b>「安裝應用程式」</b> 即可全螢幕使用。</li>
+            </ol>
+          </div>
+          <div class="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 font-medium">
+            💡 <b>記憶設定貼士：</b>加到主畫面後，語言（中／英）、深色模式同收藏車站都會自動記住！iPhone 首次從主畫面開啟時只需重新揀一次設定，之後便會獨立記低。
+          </div>`
+      },
+      en: {
+        langBtn: '中',
+        installApp: 'Install',
+        refreshLive: 'Refresh',
+        bookmarksTitle: '⭐ Saved Stops Live ETA',
+        bookmarksSub: 'Preset nearby stops for Queensbury Close',
+        addRoute: '+ Add Route',
+        keypadPlaceholder: 'Tap keypad below for route...',
+        searchPlaceholder: 'Search stop, road or route (e.g. Astley, 534)...',
+        switchToText: '🔤 Text Search',
+        switchToKeypad: '🔢 Keypad',
+        filterAll: 'All (18)',
+        filterBee: '🐝 Bee',
+        filterCross: 'Regional',
+        filterEv: '⚡ Electric',
+        syncAll: '⚡ Sync All Stops',
+        syncing: '⏳ Syncing...',
+        locate: '📍 Locate',
+        townCentre: '🏙️ Centre',
+        mapSourcePrefix: '🗺️ Map: ',
+        loadNearbyStops: '🚏 Load Nearby Stops',
+        loadingStops: '⏳ Loading...',
+        loadingBuses: 'Loading live buses...',
+        mobBookmarks: 'Saved',
+        mobRoutes: 'Routes',
+        mobMap: 'Live Map',
+        deskBookmarks: '⭐ Saved',
+        deskRoutes: '🚌 Routes',
+        deskMap: '🗺️ Live Map',
+        ukTimePrefix: 'UK ({day}) {time}',
+        statusUpdating: 'Updating GPS...',
+        statusLiveCount: 'Live: {n} buses',
+        statusTimetable: 'Timetable mode',
+        toastInstalled: '✅ Bolton Bee Bus added to your home screen!',
+        toastRefreshed: '📡 Refreshed! {n} live buses tracked around Bolton',
+        toastLiveFail: '⚠️ Live GPS temporarily unavailable — showing timetable',
+        toastSyncRouteOk: '✅ Route {num} synced {n} stops from bustimes.org!',
+        toastSyncRouteKeep: 'ℹ️ Route {num} kept built-in stop data',
+        toastSyncRouteFail: '⚠️ Could not reach bustimes.org — using built-in stops for {num}',
+        toastSyncAllStart: '⚡ Syncing full stop lists for all 18 routes from bustimes.org...',
+        toastSyncAllDone: '✅ Sync complete ({n} routes updated)',
+        toastAutoEsri: '🗺️ Auto-switched to free Esri street map',
+        toastSwitchTile: '🗺️ Map tiles switched to: {name}',
+        toastNoGeo: '⚠️ Geolocation is not supported by your browser',
+        toastGettingGeo: '📍 Getting your current location...',
+        toastGeoFail: '⚠️ Unable to get location — check browser permissions',
+        toastOsmLoaded: '🚏 Loaded {n} real bus stops in view',
+        toastOsmBusy: '⚠️ OpenStreetMap is busy — zoom in and try again',
+        toastBmRemoved: 'Removed from saved stops',
+        toastBmAdded: '⭐ Added to saved stops!',
+        toastBmRemovedOne: 'Saved stop removed',
+        toastAlertSet: '🔔 Stop alert set for "{stop}" — remember to press the bell!',
+        toastLangSwitched: 'Switched to English interface',
+        mapCounterOk: '📡 Live Bolton buses: {n} active',
+        mapCounterWait: '📡 Connecting live GPS / no active buses',
+        queensburyPopup: '<b>🏠 Queensbury Close</b><br/>8 min walk to 534 terminus · 5 min to 535 stop',
+        yourLocation: '<b>📍 Your current location</b>',
+        popupViewRoute: 'View Route {line} →',
+        popupReg: 'Reg: {reg}',
+        popupRegUnknown: 'N/A',
+        popupOsmLink: 'Live departures on bustimes.org ↗',
+        busStopDefault: 'Bus Stop',
+        keypadDel: '⌫ DEL',
+        keypadClr: '✕ CLR',
+        noRouteFound: 'No routes matching "{q}"',
+        clearSearch: 'Clear Search',
+        evTag: '⚡EV',
+        toPrefix: 'To ',
+        fromPrefix: 'From: ',
+        liveCars: '● {n} live',
+        fullStopsTag: '{n} stops',
+        tapToSyncTag: 'Tap to sync',
+        noBookmarksTitle: 'No saved stops yet',
+        noBookmarksSub: 'Open any route and tap the star on your stop to save it',
+        findRoutesNow: 'Browse Routes',
+        noSunday: 'No Sun service',
+        tryAlt: 'Try 534 / 1',
+        ended: 'Service ended',
+        firstBus: 'First {t}',
+        dueTop: 'Due',
+        dueSub: 'now',
+        dueFull: 'Due now',
+        minUnit: 'min',
+        nextBus: 'Next {n}m',
+        remove: 'Remove',
+        stopsCount: '{n} stops',
+        reverseDir: '⇅ Reverse',
+        liveTracked: '📡 {n} live tracked',
+        showPrefix: 'Show: ',
+        showAll: 'All stops',
+        showMajor: 'Timing points',
+        expandMap: '🔽 Expand Map',
+        shrinkMap: '🔼 Shrink Map',
+        syncBustimes: '🔄 Sync bustimes',
+        bustimesPage: 'bustimes ↗',
+        fitRoute: '🗺️ Fit Route',
+        tapStopHint: 'Tap a stop to locate',
+        noSundayDetail: '⚠️ No Sunday service on this route (try 534 or 1 instead)',
+        endedDetail: '🌙 Service ended for today · First bus: {t}',
+        badgeLive: 'Live GPS',
+        badgeOfficial: 'Timetable',
+        badgeSched: 'Scheduled',
+        distApprox: '~{km}km',
+        dayDepartures: "Today's bustimes.org departures ({n}):",
+        savedBtn: '⭐ Saved',
+        saveBtn: '☆ Save Stop',
+        alertBtn: '🔔 Stop Alert',
+        bustimesLiveBtn: '📡 bustimes Live ↗',
+        alightingBanner: 'Stop alert active: Route {num} "{stop}"',
+        cancel: 'Cancel',
+        installTitle: 'Install as Mobile Web App',
+        installSub: 'Full-screen mode · Yellow Bee Bus home screen icon',
+        installNativeBtn: '⚡ Install Bolton Bee Bus to Home Screen',
+        installClose: 'Got it, back to buses',
+        installStepsHtml: `
+          <div class="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700">
+            <div class="font-black text-sm text-zinc-900 dark:text-zinc-100 mb-1.5">🍎 iPhone / iPad (Safari)</div>
+            <ol class="list-decimal list-inside space-y-1 text-zinc-600 dark:text-zinc-300 font-medium">
+              <li>Open this page in <b>Safari</b> (at its hosted URL).</li>
+              <li>Tap the <b>Share icon (square with upward arrow ⬆️)</b> at the bottom.</li>
+              <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+              <li>Tap <b>Add</b> in the top-right to launch it like a native app!</li>
+            </ol>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700">
+            <div class="font-black text-sm text-zinc-900 dark:text-zinc-100 mb-1.5">🤖 Android (Chrome)</div>
+            <ol class="list-decimal list-inside space-y-1 text-zinc-600 dark:text-zinc-300 font-medium">
+              <li>Open this page in <b>Chrome</b>.</li>
+              <li>Tap the <b>⋮ menu</b> in the top-right corner.</li>
+              <li>Select <b>Add to Home screen</b> or <b>Install app</b>.</li>
+            </ol>
+          </div>
+          <div class="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 font-medium">
+            💡 <b>Saved Settings:</b> Your language, dark mode, and saved stops are stored automatically on your phone. On iOS, set your preferences once after launching from the Home Screen.
+          </div>`
+      }
+    };
+
+    const ROUTE_EN_META = {
+      '534': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: 'Single-deck · ADL E200 MMC (4-cyl Diesel)',
+        notice: '⭐ Best daily route from Queensbury Close to Bolton town centre! Includes full official bustimes.org stops (20 inbound / 18 outbound). Tap any stop to fly to it on the map.'
+      },
+      '535': {
+        fare: 'Preston Bus fare (some Bee tickets excluded)',
+        fleetTag: 'Single-deck · ADL E200 (4-cyl Diesel)',
+        notice: '⚠️ Operated by Preston Bus and extended to Blackburn (all 52 / 51 real stops built-in). No Sunday service; runs approx. every 2 hours Mon–Sat.'
+      },
+      '537': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: 'Single-deck · ADL E200 MMC (4-cyl Diesel)',
+        notice: 'Bee Network service via Astley Bridge, Bank Top & Eagley (full 19 / 21 stops built-in).'
+      },
+      '1': {
+        fare: 'Regional fare (Blue/White · Non-Bee)',
+        fleetTag: 'Single-deck · ADL E200 MMC (4-cyl Diesel)',
+        notice: 'Blackburn–Darwen–Bolton trunk route along Blackburn Road. All 63 inbound stops built-in; auto-syncs full stops from bustimes.org.'
+      },
+      '8': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: '⚡ Electric Double-deck · BYD E400EV / Electroliner',
+        notice: 'High-frequency electric double-decker corridor between Bolton and Manchester Shudehill. Auto-syncs full stops on open.'
+      },
+      '36': {
+        fare: '£2 Single (Weekend night buses)',
+        fleetTag: '⚡ Electric Double-deck · BYD E400EV / Diesel',
+        notice: 'Bolton to Manchester Piccadilly via Farnworth, Walkden & Swinton. Includes weekend late-night services.'
+      },
+      '37': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: '⚡ Electric Double-deck · BYD E400EV',
+        notice: 'Frequent service to Manchester Piccadilly via Farnworth & Swinton alongside route 36.'
+      },
+      '125': {
+        fare: 'Regional Stagecoach fare (Non-Bee)',
+        fleetTag: 'Double-deck · Scania N230UD (5-cyl Diesel)',
+        notice: 'Cross-boundary trunk route to Horwich, Middlebrook, Chorley & Preston. Known for 5-cylinder Scania double-deckers.'
+      },
+      '471': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: '⚡ Electric Double-deck · StreetDeck Electroliner',
+        notice: 'Frequent Bee Network trunk service linking Bolton, Bury & Rochdale with yellow electric double-deckers.'
+      },
+      '501': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: 'Single / Double-deck · ADL E200 MMC',
+        notice: 'Frequent local service directly serving Royal Bolton Hospital and Farnworth.'
+      },
+      '524': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: 'Single / Double-deck · Wright StreetDeck',
+        notice: 'Links Bolton with Little Lever, Radcliffe & Bury.'
+      },
+      '526': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: 'Single-deck · ADL E200 MMC (4-cyl Diesel)',
+        notice: 'Local route to Moss Bank Park & Barrow Bridge.'
+      },
+      '527': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: 'Single-deck · ADL E200 MMC (4-cyl Diesel)',
+        notice: 'Local route serving Halliwell & Smithills.'
+      },
+      '541': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: 'Single-deck · ADL E200 MMC',
+        notice: 'Serves Tonge Moor, Bromley Cross & Toppings.'
+      },
+      '561': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: 'Single-deck · ADL E200 MMC',
+        notice: 'Bolton local circular route via Withins & Breightmet.'
+      },
+      '571': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: 'Single-deck · ADL E200 MMC',
+        notice: 'Bolton local circular route via Great Lever.'
+      },
+      '575': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: '⚡ Electric / Diesel Double-deck',
+        notice: 'Direct service to Middlebrook Retail Park, Horwich & Wigan.'
+      },
+      '582': {
+        fare: '£2 Single (60-min Hopper)',
+        fleetTag: '⚡ Electric Double-deck · BYD E400EV',
+        notice: 'High-frequency electric corridor via Daubhill, Over Hulton, Atherton & Leigh.'
+      }
+    };
+
+    const STOP_NOTE_EN = {
+      '距離 Queensbury Close 步行約 8 分鐘 ⭐': '~8 min walk from Queensbury Close ⭐',
+      '距離 Queensbury Close 步行約 5 分鐘 ⭐': '~5 min walk from Queensbury Close ⭐',
+      '落車步行約 5 分鐘返 Queensbury Close ⭐': '~5 min walk back to Queensbury Close ⭐',
+      '落車步行約 8 分鐘返 Queensbury Close': '~8 min walk back to Queensbury Close',
+      '近 Queensbury 另一入口': 'Alternative walk from Queensbury Close',
+      'Astley Bridge 中心・可轉 1 號線': 'Astley Bridge centre · interchange for Route 1',
+      '近 Asda / Lidl': 'Near Asda / Lidl',
+      '市中心商場': 'Town Centre shopping',
+      'Bolton 街市': 'Bolton Market',
+      '終點站': 'Terminus',
+      '月台 Stand C 上車': 'Departs from Stand C',
+      '月台 Stand C 開出': 'Departs from Stand C',
+      '近 Queensbury / Asda 大路選擇 ⭐': 'Main road option near Queensbury / Asda ⭐',
+      '大型商場 / Tesco Extra': 'Retail Park / Tesco Extra'
+    };
+
+    function t(key, vars = {}) {
+      const dict = I18N[state.lang] || I18N.zh;
+      let str = dict[key] ?? I18N.zh[key] ?? key;
+      Object.keys(vars).forEach(k => {
+        str = str.replace(new RegExp(`\\{${k}\\}`, 'g'), vars[k]);
+      });
+      return str;
+    }
+
+    function getRouteField(route, field) {
+      if (state.lang === 'en' && ROUTE_EN_META[route.id] && ROUTE_EN_META[route.id][field]) {
+        return ROUTE_EN_META[route.id][field];
+      }
+      return route[field] || '';
+    }
+
+    function getStopNote(note) {
+      if (!note) return '';
+      if (state.lang === 'en') return STOP_NOTE_EN[note] || note;
+      return note;
+    }
+
+    function applyStaticTranslations() {
+      document.documentElement.lang = state.lang === 'en' ? 'en-GB' : 'zh-HK';
+      const setTxt = (id, key) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = t(key);
+      };
+      setTxt('langToggleBtn', 'langBtn');
+      setTxt('installBtnText', 'installApp');
+      setTxt('refreshBtnText', 'refreshLive');
+      setTxt('bookmarksHeaderTitle', 'bookmarksTitle');
+      setTxt('bookmarksHeaderSub', 'bookmarksSub');
+      setTxt('addRouteBtn', 'addRoute');
+      setTxt('locateBtn', 'locate');
+      setTxt('centreBtn', 'townCentre');
+      setTxt('loadOsmStopsBtn', 'loadNearbyStops');
+      setTxt('mobNavBookmarks', 'mobBookmarks');
+      setTxt('mobNavRoutes', 'mobRoutes');
+      setTxt('mobNavMap', 'mobMap');
+      setTxt('deskNavBookmarks', 'deskBookmarks');
+      setTxt('deskNavRoutes', 'deskRoutes');
+      setTxt('deskNavMap', 'deskMap');
+      setTxt('installModalTitle', 'installTitle');
+      setTxt('installModalSub', 'installSub');
+      setTxt('nativeInstallBtn', 'installNativeBtn');
+      setTxt('installModalCloseBtn', 'installClose');
+      setTxt('alightingCancelBtn', 'cancel');
+
+      const searchInput = document.getElementById('routeSearchInput');
+      if (searchInput) searchInput.placeholder = t('searchPlaceholder');
+
+      const toggleBtn = document.getElementById('keypadToggleBtn');
+      if (toggleBtn) toggleBtn.textContent = state.keypadVisible ? t('switchToText') : t('switchToKeypad');
+
+      const syncAllBtn = document.getElementById('syncAllBtn');
+      if (syncAllBtn) syncAllBtn.textContent = state.syncingAll ? t('syncing') : t('syncAll');
+
+      const tileBtn = document.getElementById('tileSwitchBtn');
+      if (tileBtn) tileBtn.textContent = `${t('mapSourcePrefix')}${getTileConfig().label}`;
+
+      const stepsEl = document.getElementById('installModalSteps');
+      if (stepsEl) stepsEl.innerHTML = t('installStepsHtml');
+
+      const filterMap = { all: 'filterAll', bee: 'filterBee', cross: 'filterCross', ev: 'filterEv' };
+      document.querySelectorAll('.filter-chip').forEach(btn => {
+        const k = filterMap[btn.dataset.filter];
+        if (k) btn.textContent = t(k);
+      });
+
+      if (state.alightingAlert) {
+        const alertTxt = document.getElementById('alightingBannerText');
+        if (alertTxt) alertTxt.textContent = t('alightingBanner', { num: state.alightingAlert.routeNumber, stop: state.alightingAlert.stopName });
+      }
+    }
+
+    function toggleLanguage() {
+      state.lang = state.lang === 'zh' ? 'en' : 'zh';
+      safeStorageSet('bolton_bee_lang_v1', state.lang);
+      applyStaticTranslations();
+      updateHeaderStatus();
+      updateSearchDisplay();
+      renderFilterChips();
+      renderHKKeypad();
+      renderBookmarks();
+      renderRoutesList();
+      refreshFullMapVehicles();
+      if (state.selectedRouteId && (window.innerWidth >= 1024 || state.mobileDetailOpen)) {
+        renderRouteDetail(false, false);
+      }
+      openToast(t('toastLangSwitched'));
+    }
+
+    let fullMap = null, fullMapTileLayer = null, fullMapBusLayer = null, fullMapOsmLayer = null, fullMapUserLayer = null;
+    let routeMap = null, routeMapTileLayer = null, routeMapLineLayer = null, routeMapStopLayer = null, routeMapBusLayer = null;
+    let routeStopMarkers = [];
+    let routeFullBounds = null;
+    let routeMapRenderToken = 0;
+
+    /* ============================================================================
+     * 6. 英國即時時間（Europe/London）與班次／實時計算引擎
+     * ============================================================================ */
+    function getUkNow() {
+      const now = new Date();
+      try {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Europe/London',
+          weekday: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        }).formatToParts(now);
+        const map = {};
+        parts.forEach(p => { map[p.type] = p.value; });
+        const hour = parseInt(map.hour, 10) % 24;
+        const minute = parseInt(map.minute, 10);
+        const weekdayStr = map.weekday || 'Mon';
+        const isSunday = weekdayStr.toLowerCase().startsWith('sun');
+        const weekdayLabelMap = { Sun: '日', Mon: '一', Tue: '二', Wed: '三', Thu: '四', Fri: '五', Sat: '六' };
+        const dayZh = weekdayLabelMap[weekdayStr] || '';
+        return {
+          hour,
+          minute,
+          totalMins: hour * 60 + minute,
+          isSunday,
+          timeStr: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+          dayZh,
+          dayEn: weekdayStr
+        };
+      } catch (e) {
+        const h = now.getHours(), m = now.getMinutes();
+        return {
+          hour: h,
+          minute: m,
+          totalMins: h * 60 + m,
+          isSunday: now.getDay() === 0,
+          timeStr: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+          dayZh: '',
+          dayEn: ''
+        };
+      }
+    }
+
+    function hhmmToMins(str) {
+      if (!str || !str.includes(':')) return null;
+      const [h, m] = str.split(':').map(n => parseInt(n, 10));
+      if (isNaN(h) || isNaN(m)) return null;
+      return h * 60 + m;
+    }
+
+    function minsToHhmm(totalMins) {
+      const m = ((totalMins % 1440) + 1440) % 1440;
+      const hh = Math.floor(m / 60);
+      const mm = m % 60;
+      return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    }
+
+    function haversineKm(lat1, lng1, lat2, lng2) {
+      const toRad = d => d * Math.PI / 180;
+      const R = 6371;
+      const dLat = toRad(lat2 - lat1);
+      const dLng = toRad(lng2 - lng1);
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function getLiveVehiclesForRoute(routeNumber) {
+      const target = String(routeNumber || '').trim().toUpperCase();
+      return state.liveVehicles.filter(v => String(v.line || '').trim().toUpperCase() === target);
+    }
+
+    function computeEtasForStop(route, dirIdx, stopIdx) {
+      const uk = getUkNow();
+      const dir = route.directions[dirIdx] || route.directions[0];
+      const stop = dir.stops[stopIdx] || dir.stops[0];
+      const results = [];
+
+      // 1) 優先比對實時 GPS 巴士位置
+      const liveList = getLiveVehiclesForRoute(route.number);
+      if (liveList.length > 0 && stop && typeof stop.lat === 'number') {
+        const destLower = (dir.dest || '').toLowerCase();
+        const scored = liveList.map(v => {
+          const distKm = haversineKm(v.lat, v.lng, stop.lat, stop.lng);
+          const vDest = (v.destination || '').toLowerCase();
+          const dirMatch = !vDest || destLower.split(/\s+/).some(w => w.length > 3 && vDest.includes(w));
+          return { v, distKm, dirMatch };
+        }).filter(x => x.distKm <= 12);
+
+        scored.sort((a, b) => (b.dirMatch - a.dirMatch) || (a.distKm - b.distKm));
+        scored.slice(0, 2).forEach(item => {
+          const estMin = Math.max(0, Math.round(item.distKm / 0.35));
+          results.push({
+            mins: estMin,
+            clock: minsToHhmm(uk.totalMins + estMin),
+            isLive: true,
+            reg: item.v.reg || item.v.fleetCode || '',
+            distKm: item.distKm.toFixed(1),
+            dest: item.v.destination || dir.dest
+          });
+        });
+      }
+
+      // 2) 若該站有由 bustimes.org 解析嘅當日真實班次時間表，優先補齊
+      if (Array.isArray(stop.realTimes) && stop.realTimes.length > 0) {
+        const upcoming = stop.realTimes
+          .map(tm => ({ t: tm, m: hhmmToMins(tm) }))
+          .filter(x => x.m !== null && x.m >= uk.totalMins)
+          .slice(0, 3);
+        upcoming.forEach(item => {
+          if (results.length < 3) {
+            const diff = item.m - uk.totalMins;
+            if (!results.some(r => Math.abs(r.mins - diff) <= 2)) {
+              results.push({ mins: diff, clock: item.t, isLive: false, isRealTimetable: true });
+            }
+          }
+        });
+        if (results.length === 0) {
+          return { status: 'ended', firstTime: stop.realTimes[0] || '--:--', etas: [] };
+        }
+        results.sort((a, b) => a.mins - b.mins);
+        return { status: 'ok', etas: results.slice(0, 3) };
+      }
+
+      // 3) 內置時間表計算
+      const sched = uk.isSunday ? route.schedule.sun : route.schedule.monSat;
+      if (!sched) {
+        return { status: 'no_sunday', etas: results };
+      }
+
+      const offset = typeof stop.offsetMin === 'number' ? stop.offsetMin : 0;
+
+      if (sched.fixedTimes) {
+        const baseList = (dirIdx === 1 && sched.fixedTimesDir1) ? sched.fixedTimesDir1 : sched.fixedTimes;
+        const stopTimes = baseList.map(tm => hhmmToMins(tm) + offset).filter(m => !isNaN(m));
+        const upcoming = stopTimes.filter(m => m >= uk.totalMins).slice(0, 3);
+        upcoming.forEach(m => {
+          if (results.length < 3) {
+            results.push({ mins: m - uk.totalMins, clock: minsToHhmm(m), isLive: false });
+          }
+        });
+        if (results.length === 0) {
+          return { status: 'ended', firstTime: minsToHhmm(stopTimes[0] || 420), etas: [] };
+        }
+        results.sort((a, b) => a.mins - b.mins);
+        return { status: 'ok', etas: results.slice(0, 3) };
+      }
+
+      const firstM = hhmmToMins(sched.first) + offset;
+      const lastM = hhmmToMins(sched.last) + offset;
+      const freq = sched.freqMin || 20;
+
+      if (uk.totalMins > lastM && results.length === 0) {
+        return { status: 'ended', firstTime: minsToHhmm(firstM), etas: [] };
+      }
+
+      let nextM = firstM;
+      if (uk.totalMins > firstM) {
+        const steps = Math.ceil((uk.totalMins - firstM) / freq);
+        nextM = firstM + steps * freq;
+      }
+
+      let guard = 0;
+      while (results.length < 3 && nextM <= lastM && guard < 10) {
+        const diff = Math.max(0, nextM - uk.totalMins);
+        if (!results.some(r => Math.abs(r.mins - diff) <= 2)) {
+          results.push({ mins: diff, clock: minsToHhmm(nextM), isLive: false });
+        }
+        nextM += freq;
+        guard++;
+      }
+
+      results.sort((a, b) => a.mins - b.mins);
+      if (results.length === 0) {
+        return { status: 'ended', firstTime: minsToHhmm(firstM), etas: [] };
+      }
+      return { status: 'ok', etas: results.slice(0, 3) };
+    }
+
+    /* ============================================================================
+     * 7. 免費開源 CORS 備援抓取工具 & 實時巴士 GPS (UK BODS / bustimes.org)
+     * ============================================================================ */
+    async function fetchWithCorsFallback(url, expectJson = true) {
+      const candidates = [
+        url,
+        `https://corsproxy.io/?${encodeURIComponent(url)}`,
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`
+      ];
+      for (const target of candidates) {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 9000);
+          const resp = await fetch(target, { signal: ctrl.signal });
+          clearTimeout(timer);
+          if (!resp.ok) continue;
+          const text = await resp.text();
+          if (!text || text.length < 10) continue;
+          if (expectJson) {
+            return JSON.parse(text);
+          }
+          return text;
+        } catch (e) {}
+      }
+      throw new Error('All fetch fallbacks failed');
+    }
+
+    async function fetchLiveVehicles(isManual = false) {
+      const icon = document.getElementById('refreshIcon');
+      if (icon) icon.classList.add('spin-anim');
+      if (isManual) state.liveState = 'loading';
+      updateHeaderStatus();
+
+      try {
+        const url = `https://bustimes.org/vehicles.json?ymax=${BOLTON_BBOX.ymax}&xmax=${BOLTON_BBOX.xmax}&ymin=${BOLTON_BBOX.ymin}&xmin=${BOLTON_BBOX.xmin}`;
+        const raw = await fetchWithCorsFallback(url, true);
+        const nowMs = Date.now();
+        const items = Array.isArray(raw) ? raw : (Array.isArray(raw?.features) ? raw.features : []);
+        const cleaned = [];
+
+        items.forEach(item => {
+          const props = item.properties || item;
+          const coords = item.geometry?.coordinates || item.coordinates;
+          const lng = Array.isArray(coords) ? Number(coords[0]) : Number(item.lng ?? item.longitude);
+          const lat = Array.isArray(coords) ? Number(coords[1]) : Number(item.lat ?? item.latitude);
+          if (isNaN(lat) || isNaN(lng)) return;
+
+          const dtStr = props.datetime || item.datetime;
+          if (dtStr) {
+            const ageMs = nowMs - new Date(dtStr).getTime();
+            if (!isNaN(ageMs) && ageMs > 10 * 60 * 1000) return;
+          }
+
+          const line = props.service?.line_name || props.line_name || item.service?.line_name || '';
+          const dest = props.destination || item.destination || '';
+          const destLow = String(dest).toLowerCase();
+          if (!line || destLow.includes('not in service') || destLow.includes('depot') || destLow.includes('garage')) {
+            return;
+          }
+
+          cleaned.push({
+            id: props.id || item.id || `${line}-${lat}-${lng}`,
+            line: String(line).trim(),
+            destination: dest || '',
+            lat,
+            lng,
+            heading: typeof (props.heading ?? item.heading) === 'number' ? (props.heading ?? item.heading) : null,
+            reg: props.vehicle?.reg || props.reg || '',
+            fleetCode: props.vehicle?.fleet_code || '',
+            operator: props.operator || props.service?.operator || '',
+            datetime: dtStr || ''
+          });
+        });
+
+        state.liveVehicles = cleaned;
+        state.liveLastUpdated = new Date();
+        state.liveState = 'ok';
+        if (isManual) openToast(t('toastRefreshed', { n: cleaned.length }));
+      } catch (e) {
+        state.liveState = 'error';
+        if (isManual) openToast(t('toastLiveFail'));
+      } finally {
+        if (icon) icon.classList.remove('spin-anim');
+        updateHeaderStatus();
+        renderBookmarks();
+        renderRoutesList();
+        refreshFullMapVehicles();
+        refreshRouteMiniMapVehicles();
+        if (state.selectedRouteId && (window.innerWidth >= 1024 || state.mobileDetailOpen)) {
+          updateRouteStopsEtaOnly();
+        }
+      }
+    }
+
+    function updateHeaderStatus() {
+      const uk = getUkNow();
+      const clockEl = document.getElementById('ukClockText');
+      if (clockEl) {
+        clockEl.textContent = t('ukTimePrefix', { day: state.lang === 'en' ? uk.dayEn : uk.dayZh, time: uk.timeStr });
+      }
+
+      const badge = document.getElementById('liveStatusBadge');
+      if (!badge) return;
+      if (state.liveState === 'loading') {
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-600 live-dot"></span><span>${escapeHtml(t('statusUpdating'))}</span>`;
+      } else if (state.liveState === 'ok') {
+        const count = state.liveVehicles.length;
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-600 live-dot"></span><span>${escapeHtml(t('statusLiveCount', { n: count }))}</span>`;
+      } else {
+        badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-zinc-500"></span><span>${escapeHtml(t('statusTimetable'))}</span>`;
+      }
+    }
+
+    /* ============================================================================
+     * 8. bustimes.org 全站自動同步引擎 + 12 小時本地快取
+     * ============================================================================ */
+    const BUSTIMES_CACHE_KEY = 'bolton_bustimes_allstops_v2';
+
+    function restoreCachedBustimesRoutes() {
+      try {
+        const raw = safeStorageGet(BUSTIMES_CACHE_KEY);
+        if (!raw) return;
+        const cache = JSON.parse(raw);
+        const now = Date.now();
+        Object.keys(cache).forEach(routeId => {
+          const entry = cache[routeId];
+          if (!entry || (now - entry.ts) > 12 * 3600 * 1000) return;
+          const route = ROUTES_DATA.find(r => r.id === routeId);
+          if (route && Array.isArray(entry.directions) && entry.directions.length > 0) {
+            route.directions = entry.directions;
+            route.syncedFromBustimes = true;
+          }
+        });
+      } catch (e) {}
+    }
+
+    function saveCachedBustimesRoute(routeId, directions) {
+      try {
+        const raw = safeStorageGet(BUSTIMES_CACHE_KEY);
+        const cache = raw ? JSON.parse(raw) : {};
+        cache[routeId] = { ts: Date.now(), directions };
+        safeStorageSet(BUSTIMES_CACHE_KEY, JSON.stringify(cache));
+      } catch (e) {}
+    }
+
+    async function preloadBoltonStopCoords() {
+      if (state.atcoCoordsLoaded) return;
+      try {
+        const q = `[out:json][timeout:12];node["highway"="bus_stop"]["naptan:AtcoCode"](${BOLTON_BBOX.ymin},${BOLTON_BBOX.xmin},${BOLTON_BBOX.ymax},${BOLTON_BBOX.xmax});out body;`;
+        const resp = await fetch('https://overpass-api.de/api/interpreter', {
+          method: 'POST',
+          body: 'data=' + encodeURIComponent(q)
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        (data.elements || []).forEach(el => {
+          const atco = el.tags?.['naptan:AtcoCode'];
+          if (atco && el.lat && el.lon) {
+            state.atcoCoordsMap.set(atco, [el.lat, el.lon]);
+          }
+        });
+        state.atcoCoordsLoaded = true;
+      } catch (e) {}
+    }
+
+    async function syncRouteFromBustimes(routeId, force = false) {
+      const route = ROUTES_DATA.find(r => r.id === routeId);
+      if (!route || !route.bustimesSlug) return false;
+      if (state.syncingRoutes.has(routeId)) return false;
+      if (route.syncedFromBustimes && !force) return true;
+
+      state.syncingRoutes.add(routeId);
+      if (state.selectedRouteId === routeId) renderRouteDetail(false, false);
+
+      try {
+        const url = `https://bustimes.org/services/${route.bustimesSlug}`;
+        const htmlText = await fetchWithCorsFallback(url, false);
+        const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+        const tables = doc.querySelectorAll('table.timetable');
+        const parsedDirs = [];
+
+        tables.forEach((tbl, tIdx) => {
+          const rows = tbl.querySelectorAll('tbody tr');
+          if (rows.length < 3) return;
+          const headingEl = tbl.closest('.grouping')?.querySelector('h2') || tbl.previousElementSibling;
+          const dirTitle = headingEl ? headingEl.textContent.trim() : `Direction ${tIdx + 1}`;
+
+          const stops = [];
+          const existingDir = route.directions[tIdx] || route.directions[0];
+          const anchorMap = {};
+
+          rows.forEach((tr, rIdx) => {
+            const th = tr.querySelector('th');
+            if (!th) return;
+            const link = th.querySelector('a');
+            const name = th.textContent.replace(/\s+/g, ' ').trim();
+            if (!name) return;
+
+            let atco = '';
+            if (link && link.getAttribute('href')) {
+              const m = link.getAttribute('href').match(/\/stops\/([^\/?#]+)/);
+              if (m) atco = m[1];
+            }
+
+            const isMinor = tr.classList.contains('minor');
+            const times = [];
+            tr.querySelectorAll('td').forEach(td => {
+              const txt = td.textContent.trim();
+              if (/^\d{2}:\d{2}$/.test(txt)) times.push(txt);
+            });
+
+            let coord = atco ? state.atcoCoordsMap.get(atco) : null;
+            if (!coord && existingDir) {
+              const matched = existingDir.stops.find(es =>
+                (atco && es.atco === atco) ||
+                es.name.toLowerCase().includes(name.toLowerCase().slice(0, 12)) ||
+                name.toLowerCase().includes(es.name.toLowerCase().slice(0, 12))
+              );
+              if (matched) coord = [matched.lat, matched.lng];
+            }
+            if (coord) anchorMap[stops.length] = coord;
+
+            stops.push({
+              name,
+              road: '',
+              atco,
+              isMinor,
+              offsetMin: rIdx,
+              realTimes: times.length > 0 ? times : null
+            });
+          });
+
+          if (stops.length >= 3) {
+            if (!anchorMap[0] && existingDir?.stops?.[0]) {
+              anchorMap[0] = [existingDir.stops[0].lat, existingDir.stops[0].lng];
+            }
+            const lastIdx = stops.length - 1;
+            if (!anchorMap[lastIdx] && existingDir?.stops?.length) {
+              const lastOld = existingDir.stops[existingDir.stops.length - 1];
+              anchorMap[lastIdx] = [lastOld.lat, lastOld.lng];
+            }
+
+            const fullStops = buildFullStops(stops, anchorMap);
+            parsedDirs.push({
+              label: dirTitle,
+              origin: fullStops[0].name,
+              dest: fullStops[fullStops.length - 1].name,
+              stops: fullStops
+            });
+          }
+        });
+
+        if (parsedDirs.length > 0) {
+          route.directions = parsedDirs;
+          route.syncedFromBustimes = true;
+          saveCachedBustimesRoute(routeId, parsedDirs);
+          if (force) openToast(t('toastSyncRouteOk', { num: route.number, n: parsedDirs[0].stops.length }));
+          return true;
+        } else {
+          if (force) openToast(t('toastSyncRouteKeep', { num: route.number }));
+          return false;
+        }
+      } catch (e) {
+        if (force) openToast(t('toastSyncRouteFail', { num: route.number }));
+        return false;
+      } finally {
+        state.syncingRoutes.delete(routeId);
+        renderRoutesList();
+        if (state.selectedRouteId === routeId) renderRouteDetail(true, false);
+      }
+    }
+
+    async function syncAllRoutesFromBustimes() {
+      if (state.syncingAll) return;
+      state.syncingAll = true;
+      const btn = document.getElementById('syncAllBtn');
+      if (btn) btn.textContent = t('syncing');
+      openToast(t('toastSyncAllStart'));
+
+      let okCount = 0;
+      for (const r of ROUTES_DATA) {
+        const ok = await syncRouteFromBustimes(r.id, false);
+        if (ok) okCount++;
+      }
+
+      state.syncingAll = false;
+      if (btn) btn.textContent = t('syncAll');
+      openToast(t('toastSyncAllDone', { n: okCount }));
+      renderRoutesList();
+    }
+
+    /* ============================================================================
+     * 9. Leaflet 免費免 API Key 地圖 (OpenStreetMap + Esri 自動備援) + 撳站即飛去
+     * ============================================================================ */
+    function getTileConfig() {
+      if (state.tileProvider === 'esri') {
+        return {
+          url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+          attribution: '© Esri, OpenStreetMap',
+          label: 'Esri'
+        };
+      }
+      return {
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        attribution: '© OpenStreetMap contributors',
+        label: 'OSM'
+      };
+    }
+
+    function createTileLayer() {
+      const cfg = getTileConfig();
+      const layer = L.tileLayer(cfg.url, {
+        maxZoom: 19,
+        attribution: cfg.attribution,
+        className: 'osm-tile-layer'
+      });
+      let errCount = 0;
+      layer.on('tileerror', () => {
+        errCount++;
+        if (errCount === 4 && state.tileProvider === 'osm') {
+          state.tileProvider = 'esri';
+          safeStorageSet('bolton_bee_tile_v1', 'esri');
+          applyTileProviderToMaps();
+          openToast(t('toastAutoEsri'));
+        }
+      });
+      return layer;
+    }
+
+    function applyTileProviderToMaps() {
+      const cfg = getTileConfig();
+      const btn = document.getElementById('tileSwitchBtn');
+      if (btn) btn.textContent = `${t('mapSourcePrefix')}${cfg.label}`;
+
+      if (fullMap) {
+        if (fullMapTileLayer) fullMap.removeLayer(fullMapTileLayer);
+        fullMapTileLayer = createTileLayer().addTo(fullMap);
+      }
+      if (routeMap) {
+        if (routeMapTileLayer) routeMap.removeLayer(routeMapTileLayer);
+        routeMapTileLayer = createTileLayer().addTo(routeMap);
+      }
+    }
+
+    function toggleTileProvider() {
+      state.tileProvider = state.tileProvider === 'osm' ? 'esri' : 'osm';
+      safeStorageSet('bolton_bee_tile_v1', state.tileProvider);
+      applyTileProviderToMaps();
+      openToast(t('toastSwitchTile', { name: state.tileProvider === 'osm' ? 'OpenStreetMap' : 'Esri' }));
+    }
+
+    function makeBusIcon(v, highlight = false) {
+      const angle = typeof v.heading === 'number' ? v.heading : 0;
+      const arrowHtml = typeof v.heading === 'number'
+        ? `<div style="transform:rotate(${angle}deg);" class="text-[9px] leading-none text-zinc-950 font-black">▲</div>`
+        : '';
+      const bg = highlight ? 'bg-zinc-950 text-bee-yellow ring-2 ring-bee-yellow' : 'bg-bee-yellow text-zinc-950 border-2 border-zinc-950';
+      return L.divIcon({
+        className: 'bus-marker-wrapper',
+        html: `<div class="flex flex-col items-center -translate-x-1/2 -translate-y-1/2">
+          ${arrowHtml}
+          <div class="${bg} px-1.5 py-0.5 rounded-lg text-[11px] font-black shadow-md leading-tight whitespace-nowrap">${escapeHtml(v.line)}</div>
+        </div>`,
+        iconSize: [34, 24],
+        iconAnchor: [0, 0]
+      });
+    }
+
+    function initFullMap() {
+      if (typeof L === 'undefined') return;
+      if (fullMap) {
+        refreshFullMapVehicles();
+        return;
+      }
+      const el = document.getElementById('fullMap');
+      if (!el) return;
+
+      fullMap = L.map('fullMap', { zoomControl: true }).setView(QUEENSBURY_COORD, 13);
+      fullMapTileLayer = createTileLayer().addTo(fullMap);
+      fullMapOsmLayer = L.layerGroup().addTo(fullMap);
+      fullMapBusLayer = L.layerGroup().addTo(fullMap);
+      fullMapUserLayer = L.layerGroup().addTo(fullMap);
+
+      L.circleMarker(QUEENSBURY_COORD, {
+        radius: 7, color: '#18181b', weight: 2, fillColor: '#38bdf8', fillOpacity: 0.95
+      }).bindPopup(t('queensburyPopup')).addTo(fullMap);
+
+      const btn = document.getElementById('tileSwitchBtn');
+      if (btn) btn.textContent = `${t('mapSourcePrefix')}${getTileConfig().label}`;
+
+      refreshFullMapVehicles();
+    }
+
+    function refreshFullMapVehicles() {
+      const counterEl = document.getElementById('fullMapCounter');
+      if (counterEl) {
+        counterEl.textContent = state.liveState === 'ok'
+          ? t('mapCounterOk', { n: state.liveVehicles.length })
+          : t('mapCounterWait');
+      }
+      if (!fullMap || !fullMapBusLayer) return;
+      fullMapBusLayer.clearLayers();
+
+      state.liveVehicles.forEach(v => {
+        const matchedRoute = ROUTES_DATA.find(r => r.number.toUpperCase() === v.line.toUpperCase());
+        const openBtnHtml = matchedRoute
+          ? `<button onclick="openRoute('${matchedRoute.id}', 0, 0)" style="margin-top:6px;padding:4px 10px;border-radius:8px;background:#FFCC00;color:#18181b;font-weight:800;font-size:11px;border:none;cursor:pointer;">${escapeHtml(t('popupViewRoute', { line: v.line }))}</button>`
+          : '';
+        const popupHtml = `
+          <div style="min-width:165px;font-family:Inter,sans-serif;">
+            <div style="font-weight:900;font-size:14px;">🚌 ${escapeHtml(v.line)} ${escapeHtml(t('toPrefix'))}${escapeHtml(v.destination)}</div>
+            <div style="font-size:11px;opacity:0.8;margin-top:2px;">${escapeHtml(t('popupReg', { reg: v.reg || t('popupRegUnknown') }))} ${v.operator ? '· ' + escapeHtml(v.operator) : ''}</div>
+            ${openBtnHtml}
+          </div>
+        `;
+        L.marker([v.lat, v.lng], { icon: makeBusIcon(v, false) })
+          .bindPopup(popupHtml)
+          .addTo(fullMapBusLayer);
+      });
+    }
+
+    function locateUserOnFullMap() {
+      initFullMap();
+      if (!navigator.geolocation) {
+        openToast(t('toastNoGeo'));
+        return;
+      }
+      openToast(t('toastGettingGeo'));
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          const latlng = [pos.coords.latitude, pos.coords.longitude];
+          if (fullMap && fullMapUserLayer) {
+            fullMapUserLayer.clearLayers();
+            L.circleMarker(latlng, {
+              radius: 8, color: '#ffffff', weight: 3, fillColor: '#0284c7', fillOpacity: 1
+            }).bindPopup(t('yourLocation')).addTo(fullMapUserLayer).openPopup();
+            fullMap.flyTo(latlng, 15, { duration: 0.7 });
+          }
+        },
+        () => openToast(t('toastGeoFail')),
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+
+    function focusQueensburyOnFullMap() {
+      initFullMap();
+      if (fullMap) fullMap.flyTo(QUEENSBURY_COORD, 15, { duration: 0.65 });
+    }
+
+    function focusBoltonCentreOnFullMap() {
+      initFullMap();
+      if (fullMap) fullMap.flyTo(BOLTON_CENTRE_COORD, 15, { duration: 0.65 });
+    }
+
+    async function fetchOsmStopsInView() {
+      initFullMap();
+      if (!fullMap || !fullMapOsmLayer) return;
+      const btn = document.getElementById('loadOsmStopsBtn');
+      if (btn) btn.textContent = t('loadingStops');
+
+      try {
+        const b = fullMap.getBounds();
+        const q = `[out:json][timeout:12];node["highway"="bus_stop"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()});out body 120;`;
+        const resp = await fetch('https://overpass-api.de/api/interpreter', {
+          method: 'POST',
+          body: 'data=' + encodeURIComponent(q)
+        });
+        const data = await resp.json();
+        fullMapOsmLayer.clearLayers();
+        const elements = data.elements || [];
+        elements.forEach(el => {
+          const name = el.tags?.name || t('busStopDefault');
+          const atco = el.tags?.['naptan:AtcoCode'] || '';
+          const indicator = el.tags?.['naptan:Indicator'] || '';
+          L.circleMarker([el.lat, el.lon], {
+            radius: 5.5, color: '#18181b', weight: 1.5, fillColor: '#f59e0b', fillOpacity: 0.95
+          }).bindPopup(`
+            <div style="font-family:Inter,sans-serif;font-size:12px;">
+              <b>🚏 ${escapeHtml(name)}</b> ${indicator ? `(${escapeHtml(indicator)})` : ''}<br/>
+              ${atco ? `<span style="opacity:0.75;font-size:11px;">ATCO: ${escapeHtml(atco)}</span><br/>
+              <a href="https://bustimes.org/stops/${encodeURIComponent(atco)}" target="_blank" rel="noopener" style="color:#0284c7;font-weight:700;">${escapeHtml(t('popupOsmLink'))}</a>` : ''}
+            </div>
+          `).addTo(fullMapOsmLayer);
+        });
+        openToast(t('toastOsmLoaded', { n: elements.length }));
+      } catch (e) {
+        openToast(t('toastOsmBusy'));
+      } finally {
+        if (btn) btn.textContent = t('loadNearbyStops');
+      }
+    }
+
+    /* 路線內嵌小地圖：直接實線連接車站 + 點站自動飛去站點 */
+    function initOrUpdateRouteMiniMap(route, dirIdx, focusSelectedStop = false) {
+      if (typeof L === 'undefined') return;
+      const mapEl = document.getElementById('routeMiniMap');
+      if (!mapEl) return;
+
+      routeMapRenderToken++;
+      const myToken = routeMapRenderToken;
+
+      try {
+        if (routeMap) {
+          routeMap.remove();
+          routeMap = null;
+        }
+        const dir = route.directions[dirIdx] || route.directions[0];
+        if (!dir || !dir.stops || dir.stops.length === 0) return;
+
+        const stopLatLngs = dir.stops.map(s => [s.lat, s.lng]);
+        routeMap = L.map('routeMiniMap', { zoomControl: true }).setView(stopLatLngs[0], 13);
+        routeMapTileLayer = createTileLayer().addTo(routeMap);
+        routeMapLineLayer = L.layerGroup().addTo(routeMap);
+        routeMapStopLayer = L.layerGroup().addTo(routeMap);
+        routeMapBusLayer = L.layerGroup().addTo(routeMap);
+        routeStopMarkers = [];
+
+        const lineColor = route.isBee ? '#eab308' : '#0284c7';
+        const routePoly = L.polyline(stopLatLngs, {
+          color: lineColor,
+          weight: 4.5,
+          opacity: 0.9
+        }).addTo(routeMapLineLayer);
+        routeFullBounds = routePoly.getBounds();
+
+        dir.stops.forEach((s, idx) => {
+          const isSelected = idx === state.expandedStopIdx;
+          const isTerminal = idx === 0 || idx === dir.stops.length - 1;
+          const marker = L.circleMarker([s.lat, s.lng], {
+            radius: isSelected ? 8.5 : (isTerminal ? 6.5 : 4.5),
+            color: '#18181b',
+            weight: isSelected ? 3 : 1.5,
+            fillColor: isSelected ? '#ef4444' : (isTerminal ? '#18181b' : '#ffffff'),
+            fillOpacity: 1
+          }).addTo(routeMapStopLayer);
+
+          marker.bindPopup(`
+            <div style="font-family:Inter,sans-serif;font-size:12px;">
+              <div style="font-weight:900;">#${idx + 1} ${escapeHtml(s.name)}</div>
+              ${s.road ? `<div style="opacity:0.75;font-size:11px;">${escapeHtml(s.road)}</div>` : ''}
+            </div>
+          `);
+
+          marker.on('click', () => {
+            if (state.expandedStopIdx !== idx) {
+              selectStop(idx, false);
+              const rowEl = document.getElementById(`stop-row-${idx}`);
+              if (rowEl) rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          });
+
+          routeStopMarkers[idx] = marker;
+        });
+
+        refreshRouteMiniMapVehicles();
+
+        if (focusSelectedStop && typeof state.expandedStopIdx === 'number' && dir.stops[state.expandedStopIdx]) {
+          focusStopOnMiniMap(state.expandedStopIdx, false);
+        } else {
+          routeMap.fitBounds(routeFullBounds.pad(0.14));
+        }
+
+        setTimeout(() => {
+          if (routeMap && myToken === routeMapRenderToken) routeMap.invalidateSize();
+        }, 180);
+      } catch (err) {
+        console.error('Route mini map error:', err);
+      }
+    }
+
+    function focusStopOnMiniMap(stopIdx, animate = true) {
+      const route = ROUTES_DATA.find(r => r.id === state.selectedRouteId);
+      if (!route || !routeMap) return;
+      const dir = route.directions[state.selectedDirIdx] || route.directions[0];
+      const stop = dir?.stops?.[stopIdx];
+      if (!stop) return;
+
+      routeStopMarkers.forEach((m, i) => {
+        if (!m) return;
+        const isSel = i === stopIdx;
+        const isTerm = i === 0 || i === dir.stops.length - 1;
+        m.setStyle({
+          radius: isSel ? 8.5 : (isTerm ? 6.5 : 4.5),
+          weight: isSel ? 3 : 1.5,
+          fillColor: isSel ? '#ef4444' : (isTerm ? '#18181b' : '#ffffff')
+        });
+        if (isSel) m.bringToFront();
+      });
+
+      if (animate) {
+        routeMap.flyTo([stop.lat, stop.lng], 15.5, { duration: 0.55 });
+      } else {
+        routeMap.setView([stop.lat, stop.lng], 15.5);
+      }
+
+      const targetMarker = routeStopMarkers[stopIdx];
+      if (targetMarker) {
+        setTimeout(() => {
+          try { targetMarker.openPopup(); } catch (e) {}
+        }, animate ? 380 : 120);
+      }
+    }
+
+    function fitFullRouteOnMiniMap() {
+      if (routeMap && routeFullBounds) {
+        routeMap.closePopup();
+        routeMap.fitBounds(routeFullBounds.pad(0.14), { animate: true });
+      }
+    }
+
+    function refreshRouteMiniMapVehicles() {
+      if (!routeMap || !routeMapBusLayer) return;
+      routeMapBusLayer.clearLayers();
+      const route = ROUTES_DATA.find(r => r.id === state.selectedRouteId);
+      if (!route) return;
+      const vehicles = getLiveVehiclesForRoute(route.number);
+      vehicles.forEach(v => {
+        L.marker([v.lat, v.lng], { icon: makeBusIcon(v, true), zIndexOffset: 600 })
+          .bindPopup(`<b>🚌 ${escapeHtml(v.line)} ${escapeHtml(t('toPrefix'))}${escapeHtml(v.destination)}</b><br/>${escapeHtml(t('popupReg', { reg: v.reg || t('popupRegUnknown') }))}`)
+          .addTo(routeMapBusLayer);
+      });
+    }
+
+    /* ============================================================================
+     * 10. 港式數字鍵盤與路線搜尋渲染
+     * ============================================================================ */
+    function getFilteredRoutes() {
+      const q = state.searchQuery.trim().toLowerCase();
+      return ROUTES_DATA.filter(r => {
+        if (state.filterType === 'bee' && !r.isBee) return false;
+        if (state.filterType === 'cross' && r.isBee) return false;
+        if (state.filterType === 'ev' && !r.isEV) return false;
+        if (!q) return true;
+        if (state.keypadVisible) {
+          return r.number.toLowerCase().startsWith(q);
+        }
+        if (r.number.toLowerCase().includes(q)) return true;
+        if (r.operator.toLowerCase().includes(q)) return true;
+        return r.directions.some(d =>
+          d.origin.toLowerCase().includes(q) ||
+          d.dest.toLowerCase().includes(q) ||
+          d.stops.some(s => s.name.toLowerCase().includes(q) || (s.road || '').toLowerCase().includes(q))
+        );
+      });
+    }
+
+    function renderFilterChips() {
+      document.querySelectorAll('.filter-chip').forEach(btn => {
+        const active = btn.dataset.filter === state.filterType;
+        btn.className = `filter-chip tap-active px-2.5 py-1 rounded-full text-xs font-bold shrink-0 transition ${
+          active
+            ? 'bg-zinc-950 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950 shadow-sm'
+            : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+        }`;
+      });
+    }
+
+    function setFilterType(type) {
+      state.filterType = type;
+      renderFilterChips();
+      renderRoutesList();
+      renderHKKeypad();
+    }
+
+    function updateSearchDisplay() {
+      const q = state.searchQuery;
+      const keypadText = document.getElementById('keypadQueryText');
+      const clearKeypadBtn = document.getElementById('clearKeypadBtn');
+      const textInput = document.getElementById('routeSearchInput');
+      const clearTextBtn = document.getElementById('clearTextBtn');
+
+      if (keypadText) {
+        if (q) {
+          keypadText.textContent = q;
+          keypadText.className = 'text-base font-black tracking-widest text-zinc-950 dark:text-bee-yellow truncate';
+        } else {
+          keypadText.textContent = t('keypadPlaceholder');
+          keypadText.className = 'text-sm font-black tracking-wide text-zinc-400 dark:text-zinc-500 truncate';
+        }
+      }
+      if (clearKeypadBtn) clearKeypadBtn.classList.toggle('hidden', !q);
+      if (textInput && textInput.value !== q) textInput.value = q;
+      if (clearTextBtn) clearTextBtn.classList.toggle('hidden', !q);
+    }
+
+    function handleSearchInput(val) {
+      state.searchQuery = val || '';
+      updateSearchDisplay();
+      renderRoutesList();
+      renderHKKeypad();
+    }
+
+    function clearSearch() {
+      state.searchQuery = '';
+      updateSearchDisplay();
+      renderRoutesList();
+      renderHKKeypad();
+    }
+
+    function toggleKeypad() {
+      state.keypadVisible = !state.keypadVisible;
+      const keypadEl = document.getElementById('hkKeypad');
+      const keypadBox = document.getElementById('keypadDisplayBox');
+      const textBox = document.getElementById('textSearchBox');
+      const toggleBtn = document.getElementById('keypadToggleBtn');
+      const textInput = document.getElementById('routeSearchInput');
+
+      if (state.keypadVisible) {
+        if (textInput) textInput.blur();
+        keypadEl?.classList.remove('hidden');
+        keypadBox?.classList.remove('hidden');
+        textBox?.classList.add('hidden');
+        if (toggleBtn) toggleBtn.textContent = t('switchToText');
+      } else {
+        keypadEl?.classList.add('hidden');
+        keypadBox?.classList.add('hidden');
+        textBox?.classList.remove('hidden');
+        if (toggleBtn) toggleBtn.textContent = t('switchToKeypad');
+        setTimeout(() => textInput?.focus(), 60);
+      }
+      updateSearchDisplay();
+      renderRoutesList();
+      renderHKKeypad();
+    }
+
+    function pressKeypad(key) {
+      if (key === 'CLR') {
+        state.searchQuery = '';
+      } else if (key === 'DEL') {
+        state.searchQuery = state.searchQuery.slice(0, -1);
+      } else {
+        state.searchQuery += key;
+      }
+      updateSearchDisplay();
+      renderRoutesList();
+      renderHKKeypad();
+    }
+
+    function renderHKKeypad() {
+      const grid = document.getElementById('keypadGrid');
+      if (!grid) return;
+
+      const cur = state.searchQuery.trim().toLowerCase();
+      const basePool = ROUTES_DATA.filter(r => {
+        if (state.filterType === 'bee' && !r.isBee) return false;
+        if (state.filterType === 'cross' && r.isBee) return false;
+        if (state.filterType === 'ev' && !r.isEV) return false;
+        return true;
+      });
+
+      const keys = ['1', '2', '3', 'DEL', '4', '5', '6', 'CLR', '7', '8', '9', '0'];
+      grid.innerHTML = keys.map(k => {
+        if (k === 'DEL' || k === 'CLR') {
+          const label = k === 'DEL' ? t('keypadDel') : t('keypadClr');
+          return `<button onclick="pressKeypad('${k}')" class="tap-active py-2.5 rounded-xl bg-zinc-300/90 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-extrabold text-xs shadow-sm">${escapeHtml(label)}</button>`;
+        }
+        const candidate = cur + k;
+        const valid = basePool.some(r => r.number.toLowerCase().startsWith(candidate));
+        if (!valid) {
+          return `<button disabled class="py-2.5 rounded-xl bg-zinc-100/60 dark:bg-zinc-900/50 text-zinc-300 dark:text-zinc-700 font-black text-lg cursor-not-allowed">${k}</button>`;
+        }
+        return `<button onclick="pressKeypad('${k}')" class="tap-active py-2.5 rounded-xl bg-white dark:bg-zinc-800 text-zinc-950 dark:text-zinc-100 font-black text-lg shadow-sm border border-zinc-200/80 dark:border-zinc-700">${k}</button>`;
+      }).join('');
+    }
+
+    function renderRoutesList() {
+      const listEl = document.getElementById('routesList');
+      if (!listEl) return;
+      const routes = getFilteredRoutes();
+
+      if (routes.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-10 text-zinc-400">
+            <div class="text-3xl mb-2">🚌</div>
+            <div class="text-sm font-bold">${escapeHtml(t('noRouteFound', { q: state.searchQuery }))}</div>
+            <button onclick="clearSearch()" class="mt-3 px-4 py-1.5 rounded-xl bg-bee-yellow text-zinc-950 text-xs font-extrabold">${escapeHtml(t('clearSearch'))}</button>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = routes.map(r => {
+        const d0 = r.directions[0];
+        const liveCount = getLiveVehiclesForRoute(r.number).length;
+        const isSelected = r.id === state.selectedRouteId;
+        const badgeCls = r.isBee
+          ? 'bg-bee-yellow text-zinc-950'
+          : 'bg-sky-600 text-white';
+        const stopCountTag = (r.fullBuiltIn || r.syncedFromBustimes)
+          ? `<span class="text-[10px] font-extrabold text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded-md">${escapeHtml(t('fullStopsTag', { n: d0.stops.length }))}</span>`
+          : `<span class="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded-md">${escapeHtml(t('tapToSyncTag'))}</span>`;
+
+        return `
+          <button onclick="openRoute('${r.id}', 0, 0)" class="tap-active w-full text-left p-3 rounded-2xl border transition flex items-center gap-3 ${
+            isSelected
+              ? 'bg-amber-50/90 dark:bg-zinc-800/90 border-bee-yellow shadow-sm'
+              : 'bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800 hover:border-amber-300 dark:hover:border-zinc-700'
+          }">
+            <div class="w-14 h-12 rounded-xl ${badgeCls} flex flex-col items-center justify-center shrink-0 shadow-sm">
+              <span class="font-black text-lg leading-none">${escapeHtml(r.number)}</span>
+              ${r.isEV ? `<span class="text-[9px] font-black mt-0.5">${escapeHtml(t('evTag'))}</span>` : ''}
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-extrabold text-sm text-zinc-900 dark:text-zinc-100 truncate">${escapeHtml(t('toPrefix'))}${escapeHtml(d0.dest)}</div>
+                ${liveCount > 0 ? `<span class="text-[10px] font-black text-emerald-600 dark:text-emerald-400 shrink-0">${escapeHtml(t('liveCars', { n: liveCount }))}</span>` : ''}
+              </div>
+              <div class="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">${escapeHtml(t('fromPrefix'))}${escapeHtml(d0.origin)}</div>
+              <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                <span class="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">${escapeHtml(r.operator)}</span>
+                ${stopCountTag}
+              </div>
+            </div>
+            <span class="text-zinc-400 font-bold text-base shrink-0">›</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    /* ============================================================================
+     * 11. 收藏分頁渲染
+     * ============================================================================ */
+    function bookmarkKey(routeId, dirIdx, stopIdx) {
+      return `${routeId}|${dirIdx}|${stopIdx}`;
+    }
+
+    function isBookmarked(routeId, dirIdx, stopIdx) {
+      return state.bookmarks.some(b => b.routeId === routeId && b.dirIdx === dirIdx && b.stopIdx === stopIdx);
+    }
+
+    function saveBookmarks() {
+      safeStorageSet('bolton_bee_bookmarks_v3', JSON.stringify(state.bookmarks));
+    }
+
+    function toggleBookmark(routeId, dirIdx, stopIdx, evt) {
+      if (evt) evt.stopPropagation();
+      const idx = state.bookmarks.findIndex(b => b.routeId === routeId && b.dirIdx === dirIdx && b.stopIdx === stopIdx);
+      if (idx >= 0) {
+        state.bookmarks.splice(idx, 1);
+        openToast(t('toastBmRemoved'));
+      } else {
+        state.bookmarks.unshift({ routeId, dirIdx, stopIdx });
+        openToast(t('toastBmAdded'));
+      }
+      saveBookmarks();
+      renderBookmarks();
+      if (state.selectedRouteId === routeId) renderRouteDetail(false, false);
+    }
+
+    function removeBookmark(key, evt) {
+      if (evt) evt.stopPropagation();
+      const [routeId] = key.split('|');
+      state.bookmarks = state.bookmarks.filter(b => bookmarkKey(b.routeId, b.dirIdx, b.stopIdx) !== key);
+      saveBookmarks();
+      renderBookmarks();
+      if (state.selectedRouteId === routeId) renderRouteDetail(false, false);
+      openToast(t('toastBmRemovedOne'));
+    }
+
+    function renderBookmarks() {
+      const container = document.getElementById('bookmarksList');
+      if (!container) return;
+
+      if (state.bookmarks.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-12 px-4">
+            <div class="text-4xl mb-2">⭐</div>
+            <div class="font-extrabold text-sm text-zinc-700 dark:text-zinc-300">${escapeHtml(t('noBookmarksTitle'))}</div>
+            <p class="text-xs text-zinc-500 mt-1">${escapeHtml(t('noBookmarksSub'))}</p>
+            <button onclick="switchTab('routes')" class="mt-4 px-4 py-2 rounded-xl bg-bee-yellow text-zinc-950 text-xs font-extrabold">${escapeHtml(t('findRoutesNow'))}</button>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = state.bookmarks.map(bm => {
+        const route = ROUTES_DATA.find(r => r.id === bm.routeId);
+        if (!route) return '';
+        const dirIdx = bm.dirIdx < route.directions.length ? bm.dirIdx : 0;
+        const dir = route.directions[dirIdx];
+        const stopIdx = bm.stopIdx < dir.stops.length ? bm.stopIdx : 0;
+        const stop = dir.stops[stopIdx];
+        const etaInfo = computeEtasForStop(route, dirIdx, stopIdx);
+        const badgeCls = route.isBee ? 'bg-bee-yellow text-zinc-950' : 'bg-sky-600 text-white';
+
+        let rightHtml = '';
+        if (etaInfo.status === 'no_sunday') {
+          rightHtml = `<div class="text-right"><div class="text-xs font-black text-rose-600 dark:text-rose-400">${escapeHtml(t('noSunday'))}</div><div class="text-[10px] text-zinc-400">${escapeHtml(t('tryAlt'))}</div></div>`;
+        } else if (etaInfo.status === 'ended') {
+          rightHtml = `<div class="text-right"><div class="text-xs font-black text-zinc-500">${escapeHtml(t('ended'))}</div><div class="text-[10px] text-zinc-400">${escapeHtml(t('firstBus', { t: etaInfo.firstTime || '--:--' }))}</div></div>`;
+        } else {
+          const first = etaInfo.etas[0];
+          const second = etaInfo.etas[1];
+          rightHtml = `
+            <div class="text-right shrink-0">
+              <div class="flex items-baseline justify-end gap-1">
+                ${first.isLive ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 live-dot self-center"></span>' : ''}
+                <span class="text-xl font-black ${first.isLive ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-900 dark:text-bee-yellow'}">${first.mins === 0 ? escapeHtml(t('dueTop')) : first.mins}</span>
+                <span class="text-[11px] font-bold text-zinc-500">${first.mins === 0 ? escapeHtml(t('dueSub')) : escapeHtml(t('minUnit'))}</span>
+              </div>
+              <div class="text-[10px] font-bold text-zinc-400">
+                ${first.clock}${second ? ` · ${escapeHtml(t('nextBus', { n: second.mins }))}` : ''}
+              </div>
+            </div>
+          `;
+        }
+
+        const key = bookmarkKey(route.id, dirIdx, stopIdx);
+        const noteText = getStopNote(stop.note);
+        return `
+          <div onclick="openRoute('${route.id}', ${dirIdx}, ${stopIdx})" class="tap-active cursor-pointer bg-white dark:bg-zinc-900 rounded-2xl p-3 border border-zinc-200/80 dark:border-zinc-800 shadow-sm hover:border-bee-yellow transition">
+            <div class="flex items-center gap-3">
+              <div class="w-12 h-12 rounded-xl ${badgeCls} flex flex-col items-center justify-center font-black text-lg shrink-0 shadow-sm">
+                ${escapeHtml(route.number)}
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="font-extrabold text-sm text-zinc-900 dark:text-zinc-100 truncate">${escapeHtml(stop.name)}</div>
+                <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 truncate">${escapeHtml(t('toPrefix'))}${escapeHtml(dir.dest)}</div>
+                ${noteText ? `<div class="text-[10px] font-bold text-amber-700 dark:text-amber-400 truncate mt-0.5">${escapeHtml(noteText)}</div>` : ''}
+              </div>
+              ${rightHtml}
+            </div>
+            <div class="mt-2 pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between text-[10px] font-bold text-zinc-400">
+              <span>${escapeHtml(route.operator)}</span>
+              <button onclick="removeBookmark('${key}', event)" class="px-2 py-0.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-rose-500">${escapeHtml(t('remove'))}</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /* ============================================================================
+     * 12. 路線詳情、逐站展開、落車提示與互動地圖控制
+     * ============================================================================ */
+    function openRoute(routeId, dirIdx = 0, stopIdx = 0) {
+      const route = ROUTES_DATA.find(r => r.id === routeId);
+      if (!route) return;
+      state.selectedRouteId = routeId;
+      state.selectedDirIdx = dirIdx < route.directions.length ? dirIdx : 0;
+      const dir = route.directions[state.selectedDirIdx];
+      state.expandedStopIdx = stopIdx < dir.stops.length ? stopIdx : 0;
+
+      const detailEl = document.getElementById('routeDetailContainer');
+      if (window.innerWidth < 1024 && detailEl) {
+        state.mobileDetailOpen = true;
+        detailEl.classList.remove('hidden');
+        detailEl.classList.add('flex');
+      }
+
+      renderRoutesList();
+      renderRouteDetail(true, stopIdx > 0);
+
+      if (!route.fullBuiltIn && !route.syncedFromBustimes && !state.syncingRoutes.has(route.id)) {
+        syncRouteFromBustimes(route.id, false);
+      }
+    }
+
+    function closeMobileDetail() {
+      state.mobileDetailOpen = false;
+      const detailEl = document.getElementById('routeDetailContainer');
+      if (detailEl && window.innerWidth < 1024) {
+        detailEl.classList.add('hidden');
+        detailEl.classList.remove('flex');
+      }
+    }
+
+    function toggleDirection() {
+      const route = ROUTES_DATA.find(r => r.id === state.selectedRouteId);
+      if (!route || route.directions.length < 2) return;
+      state.selectedDirIdx = (state.selectedDirIdx + 1) % route.directions.length;
+      state.expandedStopIdx = 0;
+      renderRouteDetail(true, false);
+    }
+
+    function toggleMiniMapExpand() {
+      state.miniMapExpanded = !state.miniMapExpanded;
+      renderRouteDetail(true, false);
+    }
+
+    function toggleStopsViewMode() {
+      state.showAllStops = !state.showAllStops;
+      renderRouteDetail(false, false);
+    }
+
+    function selectStop(stopIdx, flyToMap = true) {
+      state.expandedStopIdx = stopIdx;
+      renderStopsListOnly();
+      focusStopOnMiniMap(stopIdx, flyToMap);
+    }
+
+    function setAlightingAlert(routeId, dirIdx, stopIdx, evt) {
+      if (evt) evt.stopPropagation();
+      const route = ROUTES_DATA.find(r => r.id === routeId);
+      const stop = route?.directions?.[dirIdx]?.stops?.[stopIdx];
+      if (!stop) return;
+      state.alightingAlert = { routeNumber: route.number, stopName: stop.name };
+      const banner = document.getElementById('alightingBanner');
+      const text = document.getElementById('alightingBannerText');
+      if (text) text.textContent = t('alightingBanner', { num: route.number, stop: stop.name });
+      if (banner) banner.classList.remove('hidden');
+      openToast(t('toastAlertSet', { stop: stop.name }));
+    }
+
+    function clearAlightingAlert() {
+      state.alightingAlert = null;
+      const banner = document.getElementById('alightingBanner');
+      if (banner) banner.classList.add('hidden');
+    }
+
+    function buildStopEtaHtml(route, dirIdx, stopIdx) {
+      const dir = route.directions[dirIdx];
+      const stop = dir.stops[stopIdx];
+      const etaInfo = computeEtasForStop(route, dirIdx, stopIdx);
+      const bookmarked = isBookmarked(route.id, dirIdx, stopIdx);
+
+      let etaRowsHtml = '';
+      if (etaInfo.status === 'no_sunday') {
+        etaRowsHtml = `<div class="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-extrabold">${escapeHtml(t('noSundayDetail'))}</div>`;
+      } else if (etaInfo.status === 'ended') {
+        etaRowsHtml = `<div class="p-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-xs font-bold">${escapeHtml(t('endedDetail', { t: etaInfo.firstTime || '--:--' }))}</div>`;
+      } else {
+        etaRowsHtml = `<div class="space-y-1.5">` + etaInfo.etas.map((e, i) => `
+          <div class="flex items-center justify-between px-3 py-2 rounded-xl ${i === 0 ? 'bg-amber-50 dark:bg-zinc-800 border border-bee-yellow/50' : 'bg-zinc-50 dark:bg-zinc-800/50'}">
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] font-black px-1.5 py-0.5 rounded-md ${e.isLive ? 'bg-emerald-600 text-white' : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200'}">
+                ${escapeHtml(e.isLive ? t('badgeLive') : (e.isRealTimetable ? t('badgeOfficial') : t('badgeSched')))}
+              </span>
+              <span class="text-xs font-bold text-zinc-600 dark:text-zinc-300">${escapeHtml(e.clock)}</span>
+              ${e.reg ? `<span class="text-[10px] font-bold text-zinc-400">(${escapeHtml(e.reg)}·${escapeHtml(t('distApprox', { km: e.distKm }))})</span>` : ''}
+            </div>
+            <div class="font-black text-sm ${e.isLive ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-900 dark:text-bee-yellow'}">
+              ${e.mins === 0 ? escapeHtml(t('dueFull')) : `${e.mins} ${escapeHtml(t('minUnit'))}`}
+            </div>
+          </div>
+        `).join('') + `</div>`;
+      }
+
+      const fullDayHtml = (Array.isArray(stop.realTimes) && stop.realTimes.length > 0)
+        ? `<div class="mt-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+            <div class="text-[10px] font-extrabold text-zinc-400 mb-1">${escapeHtml(t('dayDepartures', { n: stop.realTimes.length }))}</div>
+            <div class="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
+              ${stop.realTimes.slice(0, 40).map(tm => `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">${escapeHtml(tm)}</span>`).join('')}
+            </div>
+          </div>`
+        : '';
+
+      const bustimesStopUrl = stop.atco
+        ? `https://bustimes.org/stops/${encodeURIComponent(stop.atco)}`
+        : `https://bustimes.org/services/${encodeURIComponent(route.bustimesSlug)}`;
+
+      return `
+        <div class="mt-2.5 space-y-2.5">
+          ${etaRowsHtml}
+          ${fullDayHtml}
+          <div class="flex items-center gap-1.5 flex-wrap pt-1">
+            <button onclick="toggleBookmark('${route.id}', ${dirIdx}, ${stopIdx}, event)" class="tap-active px-2.5 py-1.5 rounded-xl text-xs font-extrabold ${
+              bookmarked
+                ? 'bg-bee-yellow text-zinc-950'
+                : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200'
+            }">${escapeHtml(bookmarked ? t('savedBtn') : t('saveBtn'))}</button>
+            <button onclick="setAlightingAlert('${route.id}', ${dirIdx}, ${stopIdx}, event)" class="tap-active px-2.5 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-extrabold">${escapeHtml(t('alertBtn'))}</button>
+            <a href="${bustimesStopUrl}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="tap-active px-2.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 text-xs font-extrabold">${escapeHtml(t('bustimesLiveBtn'))}</a>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildStopsHtml(route, dirIdx) {
+      const dir = route.directions[dirIdx] || route.directions[0];
+      const total = dir.stops.length;
+
+      return dir.stops.map((stop, idx) => {
+        if (!state.showAllStops && stop.isMinor && idx !== 0 && idx !== total - 1 && idx !== state.expandedStopIdx) {
+          return '';
+        }
+        const isExpanded = idx === state.expandedStopIdx;
+        const isFirst = idx === 0;
+        const isLast = idx === total - 1;
+        const lineColor = route.isBee ? 'bg-bee-yellow' : 'bg-sky-500';
+        const dotCls = isExpanded
+          ? 'bg-rose-500 ring-4 ring-rose-500/25 w-3.5 h-3.5'
+          : (isFirst || isLast ? 'bg-zinc-950 dark:bg-bee-yellow w-3 h-3' : 'bg-white dark:bg-zinc-900 border-2 border-zinc-500 w-2.5 h-2.5');
+        const noteText = getStopNote(stop.note);
+
+        return `
+          <div id="stop-row-${idx}" class="flex gap-3">
+            <div class="flex flex-col items-center w-5 shrink-0">
+              <div class="w-1 flex-1 ${isFirst ? 'bg-transparent' : lineColor}"></div>
+              <div class="rounded-full ${dotCls} shrink-0 my-0.5"></div>
+              <div class="w-1 flex-1 ${isLast ? 'bg-transparent' : lineColor}"></div>
+            </div>
+            <div onclick="selectStop(${idx}, true)" class="flex-1 mb-2 p-3 rounded-2xl border cursor-pointer transition ${
+              isExpanded
+                ? 'bg-white dark:bg-zinc-900 border-bee-yellow shadow-md'
+                : 'bg-white/80 dark:bg-zinc-900/70 border-zinc-200/70 dark:border-zinc-800 hover:border-amber-300 dark:hover:border-zinc-700'
+            }">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500">${idx + 1}</span>
+                    <h4 class="font-extrabold text-sm text-zinc-900 dark:text-zinc-100 leading-snug">${escapeHtml(stop.name)}</h4>
+                  </div>
+                  ${stop.road ? `<div class="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">${escapeHtml(stop.road)}${stop.atco ? ` · ${escapeHtml(stop.atco)}` : ''}</div>` : ''}
+                  ${noteText ? `<div class="text-[11px] font-bold text-amber-700 dark:text-amber-400 mt-0.5">${escapeHtml(noteText)}</div>` : ''}
+                </div>
+                <span class="text-xs font-black text-zinc-400 shrink-0">${isExpanded ? '▾' : '▸'}</span>
+              </div>
+              ${isExpanded ? buildStopEtaHtml(route, dirIdx, idx) : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderStopsListOnly() {
+      const route = ROUTES_DATA.find(r => r.id === state.selectedRouteId);
+      const wrap = document.getElementById('stopsListWrapper');
+      if (!route || !wrap) return;
+      wrap.innerHTML = buildStopsHtml(route, state.selectedDirIdx);
+    }
+
+    function updateRouteStopsEtaOnly() {
+      renderStopsListOnly();
+    }
+
+    function renderRouteDetail(rebuildMap = true, focusSelectedStop = false) {
+      const container = document.getElementById('routeDetailContainer');
+      const route = ROUTES_DATA.find(r => r.id === state.selectedRouteId);
+      if (!container || !route) return;
+
+      const dirIdx = state.selectedDirIdx < route.directions.length ? state.selectedDirIdx : 0;
+      const dir = route.directions[dirIdx];
+      const liveVehicles = getLiveVehiclesForRoute(route.number);
+      const isSyncing = state.syncingRoutes.has(route.id);
+      const badgeCls = route.isBee ? 'bg-bee-yellow text-zinc-950' : 'bg-sky-600 text-white';
+      const noticeBg = route.isBee
+        ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/50 text-amber-950 dark:text-amber-200'
+        : 'bg-sky-50 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800/50 text-sky-950 dark:text-sky-200';
+      const mapHeightClass = state.miniMapExpanded ? 'h-72 sm:h-96' : 'h-44 sm:h-56';
+
+      const stopsHtml = buildStopsHtml(route, dirIdx);
+
+      container.innerHTML = `
+        <!-- 路線頂部資訊列 -->
+        <div class="bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-5 pb-3 safe-top shrink-0 shadow-sm">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <button onclick="closeMobileDetail()" class="lg:hidden tap-active w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center font-black text-base shrink-0">←</button>
+              <div class="px-3 py-1.5 rounded-xl ${badgeCls} font-black text-lg leading-none shadow-sm shrink-0">${escapeHtml(route.number)}</div>
+              <div class="min-w-0">
+                <div class="font-black text-sm sm:text-base text-zinc-900 dark:text-zinc-100 truncate">${escapeHtml(t('toPrefix'))}${escapeHtml(dir.dest)}</div>
+                <div class="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 truncate">${escapeHtml(route.operator)} · ${escapeHtml(t('stopsCount', { n: dir.stops.length }))}</div>
+              </div>
+            </div>
+            <button onclick="toggleDirection()" class="tap-active px-3 py-2 rounded-xl bg-zinc-900 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950 text-xs font-extrabold shrink-0 shadow-sm">
+              ${escapeHtml(t('reverseDir'))}
+            </button>
+          </div>
+
+          <div class="mt-2.5 flex items-center gap-1.5 flex-wrap text-[11px] font-bold">
+            <span class="px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">💷 ${escapeHtml(getRouteField(route, 'fare'))}</span>
+            <span class="px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">🚌 ${escapeHtml(getRouteField(route, 'fleetTag'))}</span>
+            ${liveVehicles.length > 0 ? `<span class="px-2 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">${escapeHtml(t('liveTracked', { n: liveVehicles.length }))}</span>` : ''}
+          </div>
+
+          <div class="mt-2 flex items-center gap-1.5 flex-wrap">
+            <button onclick="toggleStopsViewMode()" class="tap-active px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-[11px] font-extrabold">
+              ${escapeHtml(t('showPrefix'))}${escapeHtml(state.showAllStops ? t('showAll') : t('showMajor'))}
+            </button>
+            <button onclick="toggleMiniMapExpand()" class="tap-active px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-[11px] font-extrabold">
+              ${escapeHtml(state.miniMapExpanded ? t('shrinkMap') : t('expandMap'))}
+            </button>
+            <button onclick="syncRouteFromBustimes('${route.id}', true)" class="tap-active px-2.5 py-1 rounded-lg bg-sky-600 text-white text-[11px] font-extrabold">
+              ${escapeHtml(isSyncing ? t('syncing') : t('syncBustimes'))}
+            </button>
+            <a href="https://bustimes.org/services/${encodeURIComponent(route.bustimesSlug)}" target="_blank" rel="noopener" class="tap-active px-2.5 py-1 rounded-lg bg-zinc-900 dark:bg-zinc-800 text-bee-yellow text-[11px] font-extrabold">
+              ${escapeHtml(t('bustimesPage'))}
+            </a>
+          </div>
+        </div>
+
+        <!-- 內嵌路線實時地圖（直接連站實線 + 點站自動飛去站點） -->
+        <div class="relative w-full ${mapHeightClass} border-b border-zinc-200 dark:border-zinc-800 bg-zinc-200 dark:bg-zinc-950 shrink-0 transition-all isolate z-0 overflow-hidden">
+          <div id="routeMiniMap" class="w-full h-full"></div>
+          <div class="absolute bottom-2 left-2 z-[500] flex items-center gap-1.5">
+            <button onclick="fitFullRouteOnMiniMap()" class="tap-active bg-zinc-950/90 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950 px-2.5 py-1 rounded-xl text-[11px] font-extrabold shadow-md">
+              ${escapeHtml(t('fitRoute'))}
+            </button>
+          </div>
+          <div class="absolute bottom-2 right-2 z-[500] bg-white/95 dark:bg-zinc-900/95 backdrop-blur px-2.5 py-1 rounded-xl text-[10px] font-extrabold shadow border border-zinc-200 dark:border-zinc-700">
+            ${escapeHtml(t('tapStopHint'))}
+          </div>
+        </div>
+
+        <!-- 逐站清單 -->
+        <div id="stopsScrollArea" class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 pt-3 sm:pt-5 pb-10 space-y-3">
+          <div class="rounded-2xl border p-3 text-xs leading-relaxed font-medium ${noticeBg}">
+            ${escapeHtml(getRouteField(route, 'notice'))}
+          </div>
+          <div id="stopsListWrapper">${stopsHtml}</div>
+        </div>
+      `;
+
+      if (rebuildMap) {
+        initOrUpdateRouteMiniMap(route, dirIdx, focusSelectedStop);
+      }
+    }
+
+    /* ============================================================================
+     * 13. 分頁與主題控制
+     * ============================================================================ */
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll('.tab-panel').forEach(el => {
+        el.classList.toggle('hidden', el.id !== `tab-${tabName}`);
+      });
+      if (window.innerWidth < 1024 && state.mobileDetailOpen) closeMobileDetail();
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.className = `nav-btn tap-active flex-1 flex flex-col items-center py-1 rounded-xl transition ${
+          active ? 'text-amber-600 dark:text-bee-yellow bg-amber-50 dark:bg-zinc-800' : 'text-zinc-500 dark:text-zinc-400'
+        }`;
+      });
+      document.querySelectorAll('.desktop-nav-btn').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.className = `desktop-nav-btn tap-active px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition ${
+          active ? 'bg-zinc-950 dark:bg-bee-yellow text-bee-yellow dark:text-zinc-950' : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+        }`;
+      });
+
+      if (tabName === 'map') {
+        setTimeout(() => { initFullMap(); if (fullMap) fullMap.invalidateSize(); }, 80);
+      } else if (tabName === 'routes') {
+        renderHKKeypad();
+        renderRoutesList();
+      } else if (tabName === 'bookmarks') {
+        renderBookmarks();
+      }
+    }
+
+    function applyDarkMode() {
+      document.documentElement.classList.toggle('dark', state.darkMode);
+      const btn = document.getElementById('darkModeBtn');
+      if (btn) btn.textContent = state.darkMode ? '☀️' : '🌙';
+      const meta = document.getElementById('themeColorMeta');
+      if (meta) meta.setAttribute('content', state.darkMode ? '#18181b' : '#FFCC00');
+    }
+
+    function toggleDarkMode() {
+      state.darkMode = !state.darkMode;
+      safeStorageSet('bolton_bee_dark_v2', state.darkMode ? '1' : '0');
+      applyDarkMode();
+    }
+
+    /* ============================================================================
+     * 14. 啟動應用程式
+     * ============================================================================ */
+    window.addEventListener('DOMContentLoaded', () => {
+      initSingleFilePWA();
+      restoreCachedBustimesRoutes();
+      applyDarkMode();
+      applyStaticTranslations();
+      updateHeaderStatus();
+      updateSearchDisplay();
+      renderFilterChips();
+      renderHKKeypad();
+      renderBookmarks();
+      renderRoutesList();
+      switchTab('bookmarks');
+
+      if (window.innerWidth >= 1024) {
+        const detailEl = document.getElementById('routeDetailContainer');
+        if (detailEl) {
+          detailEl.classList.remove('hidden');
+          detailEl.classList.add('flex');
+        }
+        renderRouteDetail(true, false);
+      }
+
+      preloadBoltonStopCoords();
+      fetchLiveVehicles(false);
+
+      setInterval(() => {
+        updateHeaderStatus();
+        renderBookmarks();
+      }, 15000);
+
+      setInterval(() => {
+        fetchLiveVehicles(false);
+      }, 30000);
+    });
+  </script>
+</body>
+</html>
